@@ -64,4 +64,41 @@ describe("EntitlementService.explainAccess", () => {
       reason: "PLATFORM_GRANT",
     });
   });
+
+  it("CORE_ON_ALL_PLANS: every core module is allowed even with no PlanEntitlement row", async () => {
+    const svc = new EntitlementService(makePrisma(activeSub(false)));
+    for (const key of ["crm", "tasks", "hr_core", "finance", "projects"]) {
+      const r = await svc.explainAccess("c1", key);
+      expect(r.allowed).toBe(true);
+      expect(r.reason).toBe("CORE_ON_ALL_PLANS");
+    }
+  });
+
+  it("core modules ignore the tenant toggle (cannot be deactivated)", async () => {
+    const svc = new EntitlementService(makePrisma(activeSub(true), null, { isEnabled: false }));
+    expect((await svc.explainAccess("c1", "crm")).allowed).toBe(true);
+  });
+
+  it("suspended/expired subscriptions block even core modules", async () => {
+    const suspended = { ...activeSub(true), status: "SUSPENDED" };
+    const svc = new EntitlementService(makePrisma(suspended));
+    expect(await svc.explainAccess("c1", "crm")).toEqual({
+      moduleKey: "crm",
+      allowed: false,
+      reason: "SUBSCRIPTION_SUSPENDED",
+    });
+    const expired = { ...activeSub(true), status: "EXPIRED" };
+    const svc2 = new EntitlementService(makePrisma(expired));
+    expect((await svc2.explainAccess("c1", "crm")).reason).toBe("SUBSCRIPTION_EXPIRED");
+  });
+
+  it("cancelled subscription keeps access until period end, then blocks", async () => {
+    const cancelledPast = {
+      ...activeSub(true),
+      status: "CANCELLED",
+      currentPeriodEnd: new Date(Date.now() - 1000),
+    };
+    const svc = new EntitlementService(makePrisma(cancelledPast));
+    expect((await svc.explainAccess("c1", "crm")).allowed).toBe(false);
+  });
 });

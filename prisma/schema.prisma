@@ -651,35 +651,77 @@ enum DealStage {
 }
 
 model Customer {
-  id            String          @id @default(cuid())
-  companyId     String
-  company       Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  type          CustomerType    @default(INDIVIDUAL)
-  firstName     String?
-  lastName      String?
-  accountName   String?
-  legalName     String?
-  email         String?
-  phone         String?
-  whatsappPhone String?
-  website       String?
+  id                String          @id @default(cuid())
+  companyId         String
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  type              CustomerType    @default(INDIVIDUAL)
+  firstName         String?
+  lastName          String?
+  fatherName        String?
+  accountName       String?
+  legalName         String?
+  email             String?
+  phone             String?
+  secondaryPhone    String?
+  whatsappPhone     String?
+  landlinePhone     String?
+  website           String?
   commercialRegister String?
-  taxNumber     String?
-  city          String?
-  country       String?
-  status        String          @default("active")
-  assignedToId  String?
-  assignedTo    User?           @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  deletedAt     DateTime?
-  leads         Lead[]
-  deals         Deal[]
-  invoices      Invoice[]
-  contracts     CrmContract[]
-  quotations    CrmQuotation[]
-  clientReports CrmClientReport[]
-  departmentTasks DepartmentTask[]
+  unifiedNumber     String?
+  taxNumber         String?
+  crExpiryDate      DateTime?
+  commercialRegisterExpiry DateTime?
+  mainActivity      String?
+  companySize       String?
+  city              String?
+  region            String?
+  country           String?
+  branchesCount     Int?
+  govSector         String?
+  administration    String?
+  department        String?
+  tenderNumber      String?
+  contractNumber    String?
+  licenseNumber     String?
+  nonProfitType     String?
+  financialInstitutionType String?
+  mediaPlatformType String?
+  audienceSize      String?
+  contentNiche      String?
+  collaborationAreas String?
+  managerName       String?
+  nationalId        String?
+  nationality       String?
+  jobTitle          String?
+  establishmentType String?
+  status            String          @default("active")
+  classification    String?
+  satisfaction      String?
+  satisfactionNotes String?
+  source            String?
+  notes             String?
+  interests         Json?           // string[]
+  billingAddress    String?
+  assignedToId      String?
+  assignedTo        User?           @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  leadId            String?
+  relationships     Json?           // ContactRelationship[]
+  relationshipStatuses Json?        // Record<string, string>
+  associatedContacts Json?         // AssociatedContactPerson[]
+  socialAccounts    Json?           // ContactSocialAccount[]
+  addresses         Json?           // ContactAddress[]
+  financialInfo     Json?           // ContactFinancialInfo
+  crmSalesInfo      Json?           // ContactCrmSalesInfo
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  deletedAt         DateTime?
+  leads             Lead[]
+  deals             Deal[]
+  invoices          Invoice[]
+  contracts         CrmContract[]
+  quotations        CrmQuotation[]
+  clientReports     CrmClientReport[]
+  departmentTasks   DepartmentTask[]
 
   @@index([companyId])
   @@index([email])
@@ -696,6 +738,8 @@ model Lead {
   phone        String?
   status       LeadStatus @default(NEW)
   source       String?
+  sourceOther  String?
+  serviceCategory String?
   priority     String   @default("medium")
   assignedToId String?
   assignedTo   User?    @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
@@ -703,6 +747,7 @@ model Lead {
   contact      Customer? @relation(fields: [contactId], references: [id], onDelete: SetNull)
   deals        Deal[]
   notes        String?
+  tags         Json?    // string[]
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   deletedAt    DateTime?

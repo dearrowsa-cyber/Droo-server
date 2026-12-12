@@ -9,7 +9,7 @@ import {
   UseGuards,
   Query,
 } from "@nestjs/common";
-import { IsString, IsOptional } from "class-validator";
+import { IsString, IsOptional, IsArray } from "class-validator";
 import { LeadsService } from "./leads.service.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { PermissionsGuard } from "../auth/guards/permissions.guard.js";
@@ -53,6 +53,14 @@ export class CreateLeadBody {
 
   @IsOptional()
   @IsString()
+  sourceOther?: string;
+
+  @IsOptional()
+  @IsString()
+  serviceCategory?: string;
+
+  @IsOptional()
+  @IsString()
   priority?: string;
 
   @IsOptional()
@@ -72,18 +80,11 @@ export class CreateLeadBody {
   notes?: string;
 
   @IsOptional()
-  @IsString()
-  sourceOther?: string;
-
-  @IsOptional()
-  @IsString()
-  serviceCategory?: string;
+  @IsArray()
+  tags?: string[];
 
   @IsOptional()
   ownerId?: string | null;
-
-  @IsOptional()
-  tags?: any;
 }
 
 export class UpdateLeadBody {
@@ -117,6 +118,14 @@ export class UpdateLeadBody {
 
   @IsOptional()
   @IsString()
+  sourceOther?: string;
+
+  @IsOptional()
+  @IsString()
+  serviceCategory?: string;
+
+  @IsOptional()
+  @IsString()
   priority?: string;
 
   @IsOptional()
@@ -136,18 +145,28 @@ export class UpdateLeadBody {
   notes?: string;
 
   @IsOptional()
-  @IsString()
-  sourceOther?: string;
-
-  @IsOptional()
-  @IsString()
-  serviceCategory?: string;
+  @IsArray()
+  tags?: string[];
 
   @IsOptional()
   ownerId?: string | null;
+}
+
+export class ConvertLeadBody {
+  @IsString()
+  contactId!: string;
 
   @IsOptional()
-  tags?: any;
+  @IsString()
+  contactName?: string;
+
+  @IsOptional()
+  @IsString()
+  contactEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  contactPhone?: string;
 }
 
 @UseGuards(JwtAuthGuard, EntitlementGuard, PermissionsGuard)
@@ -185,6 +204,13 @@ export class LeadsController {
   @ResponseMessage("Lead updated")
   async update(@Param("id") id: string, @Body() body: UpdateLeadBody, @CurrentUser() user: any) {
     return this.leadsService.update(id, body, user.companyId);
+  }
+
+  @Post(":id/convert")
+  @RequirePermission("crm.manage_leads")
+  @ResponseMessage("Lead converted")
+  async convert(@Param("id") id: string, @Body() body: ConvertLeadBody, @CurrentUser() user: any) {
+    return this.leadsService.convert(id, body, user.companyId, user.id);
   }
 
   @Delete(":id")

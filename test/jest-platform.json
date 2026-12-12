@@ -10,6 +10,7 @@
     "node_modules/(?!(@nestjs|@prisma|bcryptjs|uuid|supertest|class-validator|class-transformer|reflect-metadata))"
   ],
   "moduleFileExtensions": ["ts", "js", "json"],
+  "resolver": "<rootDir>/jest.resolver.cjs",
   "clearMocks": true,
   "testTimeout": 60000
 }

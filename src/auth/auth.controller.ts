@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -17,6 +18,7 @@ import { AuthService } from "./auth.service.js";
 import { JwtAuthGuard } from "./guards/jwt-auth.guard.js";
 import { EntitlementService } from "../entitlements/entitlement.service.js";
 import { RateLimit } from "../common/guards/rate-limit.guard.js";
+import { ResponseMessage } from "../common/decorators/response-message.decorator.js";
 
 export class RegisterDto {
   @IsEmail()
@@ -119,6 +121,29 @@ export class ChangePasswordDto {
   @MinLength(6)
   newPassword!: string;
 }
+
+export class RejectInvitationDto {
+  @IsString()
+  token!: string;
+
+  @IsEmail()
+  email!: string;
+}
+
+export class LogoutCurrentSessionDto {
+  @IsString()
+  refreshToken!: string;
+}
+
+export class RevokeAllSessionsDto {
+  @IsOptional()
+  @IsString()
+  currentSessionId?: string;
+
+  @IsOptional()
+  @IsString()
+  currentRefreshToken?: string;
+}
 @ApiTags("Auth")
 @Controller("auth")
 export class AuthController {
@@ -217,5 +242,74 @@ export class AuthController {
       dto.currentPassword,
       dto.newPassword,
     );
+  }
+
+  @Post("invitation/reject")
+  @RateLimit({ max: 5, windowSeconds: 300 })
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Invitation rejected")
+  async rejectInvitation(@Body() dto: RejectInvitationDto) {
+    return this.authService.rejectInvitation(dto.token, dto.email);
+  }
+
+  @Get("validate")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Access token is valid")
+  async validateToken(@Request() req: any) {
+    return this.authService.validateAccessToken(req.user);
+  }
+
+  // Session management: sessions are the caller's RefreshToken rows.
+  // JwtAuthGuard only (no tenant PermissionsGuard) so platform admins without
+  // a company membership can manage their own sessions as well. Token values
+  // are never returned; sessions are addressed by their row id.
+
+  @Get("sessions/impersonation")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Impersonation sessions listed")
+  async listImpersonationSessions(@Request() req: any) {
+    return this.authService.listOwnImpersonationSessions(req.user.userId || req.user.id);
+  }
+
+  @Get("sessions")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Sessions listed")
+  async listSessions(@Request() req: any) {
+    return this.authService.listSessions(req.user.userId || req.user.id);
+  }
+
+  @Get("sessions/:id")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Session retrieved")
+  async getSession(@Request() req: any, @Param("id") id: string) {
+    return this.authService.getSession(req.user.userId || req.user.id, id);
+  }
+
+  @Delete("sessions/:id")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Session revoked")
+  async revokeSession(@Request() req: any, @Param("id") id: string) {
+    return this.authService.revokeSession(req.user.userId || req.user.id, id);
+  }
+
+  @Post("sessions/revoke-all")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Other sessions revoked")
+  async revokeAllSessions(@Request() req: any, @Body() dto?: RevokeAllSessionsDto) {
+    return this.authService.revokeAllSessions(req.user.userId || req.user.id, dto ?? {});
+  }
+
+  @Post("sessions/logout-current")
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage("Logged out of current session")
+  async logoutCurrentSession(@Request() req: any, @Body() dto: LogoutCurrentSessionDto) {
+    return this.authService.logoutCurrentSession(req.user.userId || req.user.id, dto.refreshToken);
   }
 }

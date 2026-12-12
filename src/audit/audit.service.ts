@@ -107,6 +107,23 @@ function redactSensitiveData(data: unknown): Prisma.InputJsonValue | null | unde
   return sanitizeJsonValue(data);
 }
 
+/** Extended list options (E2): entity filter, sorting, optional platform scope. */
+export interface AuditListOptions {
+  limit?: number;
+  offset?: number;
+  actorUserId?: string;
+  action?: string;
+  resourceType?: string;
+  resourceId?: string;
+  companyId?: string;
+  startDate?: Date;
+  endDate?: Date;
+  sortBy?: string;
+  sortDir?: string;
+}
+
+const AUDIT_LIST_MAX_LIMIT = 100;
+
 @Injectable()
 export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
@@ -174,56 +191,77 @@ export class AuditService {
     }
   }
 
-  /** Get recent audit logs with pagination and filtering */
+  /**
+   * Get audit logs with pagination, filtering and sorting.
+   * E2: filters cover actor, action, entity (resourceType + resourceId) and
+   * date range; sorting is whitelisted to createdAt asc/desc. Company scope is
+   * always applied when companyId is provided (company APIs always pass the
+   * authenticated user's company). Rows are read-only here — AuditLog is
+   * immutable through ordinary company APIs (no update/delete operations).
+   */
   async getRecent(
     companyId: string,
-    options: {
-      limit?: number;
-      offset?: number;
-      actorUserId?: string;
-      action?: string;
-      resourceType?: string;
-      startDate?: Date;
-      endDate?: Date;
-    } = {}
-  ): Promise<{ records: AuditLogResponse[]; total: number }> {
-    const {
-      limit = 100,
-      offset = 0,
-      actorUserId,
-      action,
-      resourceType,
-      startDate,
-      endDate,
-    } = options;
+    options: AuditListOptions = {}
+  ): Promise<{ records: AuditLogResponse[]; total: number; page: number; limit: number }> {
+    return this.listLogs({ ...options, companyId });
+  }
 
-    const where: any = {
-      companyId,
-    };
+  /** Company-scoped list with the extended E2 options. */
+  async getCompanyLogs(
+    companyId: string,
+    options: AuditListOptions = {}
+  ): Promise<{ records: AuditLogResponse[]; total: number; page: number; limit: number }> {
+    return this.listLogs({ ...options, companyId });
+  }
 
-    if (actorUserId) {
-      where.actorUserId = actorUserId;
+  /**
+   * Platform-level list across companies (E2 administrative access).
+   * Callers must be authorized platform admins at the controller layer
+   * (@PlatformOnly); companyId filter is optional here.
+   */
+  async listPlatformLogs(
+    options: AuditListOptions = {}
+  ): Promise<{ records: AuditLogResponse[]; total: number; page: number; limit: number }> {
+    return this.listLogs(options);
+  }
+
+  async listLogs(
+    options: AuditListOptions = {}
+  ): Promise<{ records: AuditLogResponse[]; total: number; page: number; limit: number }> {
+    const limit = Math.min(
+      AUDIT_LIST_MAX_LIMIT,
+      Math.max(1, Math.floor(Number(options.limit)) || 50),
+    );
+    const offset = Math.max(0, Math.floor(Number(options.offset)) || 0);
+    const sortDir: "asc" | "desc" = options.sortDir === "asc" ? "asc" : "desc";
+    const { actorUserId, action, resourceType, resourceId, companyId, startDate, endDate } = options;
+
+    if (startDate && Number.isNaN(startDate.getTime())) {
+      throw new BadRequestException("Invalid startDate");
     }
-    if (action) {
-      where.action = action;
+    if (endDate && Number.isNaN(endDate.getTime())) {
+      throw new BadRequestException("Invalid endDate");
     }
-    if (resourceType) {
-      where.resourceType = resourceType;
+    if (startDate && endDate && startDate.getTime() > endDate.getTime()) {
+      throw new BadRequestException("startDate must be before endDate");
     }
+
+    const where: Prisma.AuditLogWhereInput = {};
+    if (companyId) where.companyId = companyId;
+    if (actorUserId) where.actorUserId = actorUserId;
+    if (action) where.action = action;
+    if (resourceType) where.resourceType = resourceType;
+    if (resourceId) where.resourceId = resourceId;
     if (startDate || endDate) {
       where.createdAt = {};
-      if (startDate) {
-        where.createdAt!.gte = startDate;
-      }
-      if (endDate) {
-        where.createdAt!.lte = endDate;
-      }
+      if (startDate) where.createdAt.gte = startDate;
+      if (endDate) where.createdAt.lte = endDate;
     }
 
     const [records, total] = await Promise.all([
       this.prisma.auditLog.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: sortDir },
         skip: offset,
         take: limit,
         select: {
@@ -242,7 +280,37 @@ export class AuditService {
       this.prisma.auditLog.count({ where }),
     ]);
 
-    const responseRecords: AuditLogResponse[] = records.map((r) => ({
+    const page = Math.floor(offset / limit) + 1;
+    return {
+      records: records.map((r) => this.toResponse(r)),
+      total,
+      page,
+      limit,
+    };
+  }
+
+  /** Retrieve one event within a company scope (E2 detail; 404 outside scope). */
+  async getByIdForCompany(companyId: string, id: string): Promise<AuditLogResponse> {
+    const row = await this.prisma.auditLog.findFirst({
+      where: { id, companyId },
+    });
+    if (!row) {
+      throw new NotFoundException("Audit log not found");
+    }
+    return this.toResponse(row);
+  }
+
+  /** Retrieve one event at platform level (E2 detail for platform admins). */
+  async getByIdPlatform(id: string): Promise<AuditLogResponse> {
+    const row = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!row) {
+      throw new NotFoundException("Audit log not found");
+    }
+    return this.toResponse(row);
+  }
+
+  private toResponse(r: AuditLog): AuditLogResponse {
+    return {
       id: r.id,
       companyId: r.companyId ?? undefined,
       actorUserId: r.actorUserId ?? undefined,
@@ -253,21 +321,6 @@ export class AuditService {
       after: r.after,
       ip: r.ip ?? undefined,
       createdAt: r.createdAt.toISOString(),
-    }));
-
-    return { records: responseRecords, total };
-  }
-
-  /** Get audit logs for a specific company with company scoping */
-  async getCompanyLogs(companyId: string, options: {
-    limit?: number;
-    offset?: number;
-    actorUserId?: string;
-    action?: string;
-    resourceType?: string;
-    startDate?: Date;
-    endDate?: Date;
-  } = {}): Promise<{ records: AuditLogResponse[]; total: number }> {
-    return this.getRecent(companyId, options);
+    };
   }
 }

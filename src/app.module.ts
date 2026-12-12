@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { EnvModule } from "./config/env.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { PermissionsModule } from "./permissions/permissions.module.js";
 import { AuthModule } from "./auth/auth.module.js";
 import { CompaniesModule } from "./companies/companies.module.js";
 import { BranchesModule } from "./branches/branches.module.js";
@@ -31,6 +32,7 @@ import { StorageModule } from "./storage/storage.module.js";
   imports: [
     EnvModule,
     HealthModule,
+    PermissionsModule,
     AuthModule,
     CompaniesModule,
     BranchesModule,

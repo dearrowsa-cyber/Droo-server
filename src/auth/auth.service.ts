@@ -29,6 +29,28 @@ export interface TokenPair {
   refreshToken: string;
 }
 
+const SESSION_SELECT = {
+  id: true,
+  userId: true,
+  expiresAt: true,
+  createdAt: true,
+} as const;
+
+function mapSession(row: { id: string; userId: string; expiresAt: Date; createdAt: Date }) {
+  const now = new Date();
+  return {
+    id: row.id,
+    userId: row.userId,
+    createdAt: row.createdAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+    status: row.expiresAt > now ? "ACTIVE" : "EXPIRED",
+  };
+}
+
+function normalizeEmail(email: string): string {
+  return String(email || "").trim().toLowerCase();
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -53,7 +75,8 @@ export class AuthService {
     companyName?: string;
     commercialRegister?: string;
   }) {
-    const existing = await this.prisma.user.findUnique({ where: { email: data.email } });
+    const email = normalizeEmail(data.email);
+    const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
       throw new ConflictException("Email already registered");
     }
@@ -63,7 +86,7 @@ export class AuthService {
     const user = await this.prisma.user.create({
       data: {
         id: uuidv4(),
-        email: data.email,
+        email,
         passwordHash,
         name: data.name,
         nameAr: data.nameAr ?? "",
@@ -114,7 +137,7 @@ export class AuthService {
   }
 
   async login(data: { email: string; password: string }): Promise<TokenPair & { user: any }> {
-    const user = await this.prisma.user.findUnique({ where: { email: data.email } });
+    const user = await this.prisma.user.findUnique({ where: { email: normalizeEmail(data.email) } });
     if (!user || !user.passwordHash) {
       throw new UnauthorizedException("Invalid credentials");
     }
@@ -128,10 +151,34 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string): Promise<TokenPair> {
+    // Safe selection only: never load passwordHash/auth secrets for a refresh.
+    const userSelect = {
+      id: true,
+      email: true,
+      name: true,
+      nameAr: true,
+      isPlatformAdmin: true,
+      deletedAt: true,
+    } as const;
+
+    // Expired-row cleanup happens outside the rotation transaction so the
+    // delete is not rolled back when the (correct) rejection is thrown.
+    const candidate = await this.prisma.refreshToken.findUnique({
+      where: { token: refreshToken },
+      select: { id: true, expiresAt: true },
+    });
+    if (!candidate) {
+      throw new UnauthorizedException("Invalid or expired refresh token");
+    }
+    if (candidate.expiresAt < new Date()) {
+      await this.prisma.refreshToken.deleteMany({ where: { id: candidate.id } });
+      throw new UnauthorizedException("Invalid or expired refresh token");
+    }
+
     const user = await this.prisma.$transaction(async (tx) => {
       const stored = await tx.refreshToken.findUnique({
         where: { token: refreshToken },
-        include: { user: true },
+        select: { id: true, expiresAt: true, user: { select: userSelect } },
       });
 
       if (!stored || stored.expiresAt < new Date()) {
@@ -139,7 +186,8 @@ export class AuthService {
       }
 
       // Atomically consume (delete) the refresh token inside the transaction
-      // to eliminate concurrent reuse race conditions.
+      // to eliminate concurrent reuse race conditions. A presented token that
+      // was already rotated away is simply unknown, so reuse fails closed.
       const deleted = await tx.refreshToken.deleteMany({ where: { id: stored.id } });
       if (deleted.count === 0) {
         throw new UnauthorizedException("Invalid or expired refresh token");
@@ -153,6 +201,155 @@ export class AuthService {
 
   async logout(refreshToken: string): Promise<void> {
     await this.prisma.refreshToken.deleteMany({ where: { token: refreshToken } });
+  }
+
+  /** Access-token validation result for an already-authenticated principal. */
+  validateAccessToken(principal: any) {
+    return {
+      valid: true,
+      user: {
+        id: principal?.id ?? principal?.userId,
+        userId: principal?.userId ?? principal?.id,
+        email: principal?.email,
+        name: principal?.name,
+        nameAr: principal?.nameAr,
+        role: principal?.role,
+        companyId: principal?.companyId,
+        isPlatformAdmin: principal?.isPlatformAdmin ?? false,
+      },
+    };
+  }
+
+  private async cleanupExpiredSessions(userId: string): Promise<void> {
+    await this.prisma.refreshToken.deleteMany({
+      where: { userId, expiresAt: { lte: new Date() } },
+    });
+  }
+
+  /** List the caller's active refresh-token sessions (never returns token values).
+   * Expired rows for this user are cleaned up opportunistically first. */
+  async listSessions(userId: string) {
+    await this.cleanupExpiredSessions(userId);
+    const now = new Date();
+    const rows = await this.prisma.refreshToken.findMany({
+      where: { userId, expiresAt: { gt: now } },
+      select: SESSION_SELECT,
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map(mapSession);
+  }
+
+  /** One of the caller's sessions by id. Other users' sessions are indistinguishable
+   * from missing ones (404), and expired rows are deleted then reported missing. */
+  async getSession(userId: string, sessionId: string) {
+    const row = await this.prisma.refreshToken.findFirst({
+      where: { id: sessionId, userId },
+      select: SESSION_SELECT,
+    });
+    if (!row) throw new NotFoundException("Session not found");
+    if (row.expiresAt <= new Date()) {
+      await this.prisma.refreshToken.deleteMany({ where: { id: row.id } });
+      throw new NotFoundException("Session not found");
+    }
+    return mapSession(row);
+  }
+
+  /** Revoke one of the caller's sessions by id. */
+  async revokeSession(userId: string, sessionId: string) {
+    const row = await this.prisma.refreshToken.findFirst({
+      where: { id: sessionId, userId },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException("Session not found");
+    await this.prisma.refreshToken.deleteMany({ where: { id: row.id } });
+    return { revoked: true, id: row.id };
+  }
+
+  /** Revoke the caller's sessions. When a current session is identified (by
+   * session id or refresh token) every *other* session is revoked and the
+   * current one is kept; without an identifier all sessions are revoked. */
+  async revokeAllSessions(
+    userId: string,
+    options: { currentSessionId?: string; currentRefreshToken?: string } = {},
+  ) {
+    let keepSessionId: string | undefined;
+    if (options.currentSessionId) {
+      const current = await this.prisma.refreshToken.findFirst({
+        where: { id: options.currentSessionId, userId },
+        select: { id: true, expiresAt: true },
+      });
+      if (!current) throw new BadRequestException("Current session not found for this account");
+      keepSessionId = current.id;
+    }
+    if (options.currentRefreshToken) {
+      const current = await this.prisma.refreshToken.findUnique({
+        where: { token: options.currentRefreshToken },
+        select: { id: true, userId: true },
+      });
+      if (!current || current.userId !== userId) {
+        throw new BadRequestException("Current session not found for this account");
+      }
+      if (keepSessionId && keepSessionId !== current.id) {
+        throw new BadRequestException("Current session identifiers do not match");
+      }
+      keepSessionId = current.id;
+    }
+
+    const result = await this.prisma.refreshToken.deleteMany({
+      where: {
+        userId,
+        ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
+      },
+    });
+    return { revoked: result.count, keptCurrentSession: Boolean(keepSessionId) };
+  }
+
+  /** Log out the authenticated user's current session, identified by its
+   * refresh token; the token must belong to the authenticated user. */
+  async logoutCurrentSession(userId: string, refreshToken: string) {
+    const row = await this.prisma.refreshToken.findUnique({
+      where: { token: refreshToken },
+      select: { id: true, userId: true },
+    });
+    if (!row || row.userId !== userId) {
+      throw new BadRequestException("Session not found for this account");
+    }
+    await this.prisma.refreshToken.deleteMany({ where: { id: row.id } });
+    return { loggedOut: true, revoked: true };
+  }
+
+  /** Platform admins acting for themselves: list their impersonation sessions
+   * (safe fields only) and lazily mark expired ones revoked. Tenant users get
+   * an empty list. Impersonation administration itself stays in src/platform. */
+  async listOwnImpersonationSessions(userId: string) {
+    const now = new Date();
+    await this.prisma.impersonationSession.updateMany({
+      where: { platformAdminId: userId, revokedAt: null, expiresAt: { lte: now } },
+      data: { revokedAt: now, revocationReason: "Expired" },
+    });
+    const rows = await this.prisma.impersonationSession.findMany({
+      where: { platformAdminId: userId },
+      select: {
+        id: true,
+        targetCompanyId: true,
+        targetUserId: true,
+        reason: true,
+        startedAt: true,
+        expiresAt: true,
+        revokedAt: true,
+      },
+      orderBy: { startedAt: "desc" },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      targetCompanyId: r.targetCompanyId,
+      targetUserId: r.targetUserId,
+      reason: r.reason,
+      startedAt: r.startedAt.toISOString(),
+      expiresAt: r.expiresAt.toISOString(),
+      revokedAt: r.revokedAt ? r.revokedAt.toISOString() : null,
+      status: r.revokedAt ? "REVOKED" : r.expiresAt > now ? "ACTIVE" : "EXPIRED",
+    }));
   }
 
   async forgotPassword(email: string): Promise<{ message: string }> {
@@ -268,7 +465,7 @@ export class AuthService {
     name: string;
     nameAr?: string;
   }) {
-    const normalizedEmail = data.email.toLowerCase();
+    const normalizedEmail = normalizeEmail(data.email);
 
     try {
       const user = await this.prisma.$transaction(async (tx) => {
@@ -294,6 +491,20 @@ export class AuthService {
         let user = await tx.user.findUnique({ where: { email: normalizedEmail } });
 
         if (user) {
+          if (user.deletedAt) {
+            throw new ForbiddenException("Account is deactivated");
+          }
+          // An existing account must prove ownership of its password before an
+          // invitation token can attach it to a company and issue tokens.
+          if (!user.passwordHash) {
+            throw new BadRequestException(
+              "Account already exists without a password; use password reset before accepting this invitation",
+            );
+          }
+          const passwordValid = await this.verifyPassword(data.password, user.passwordHash);
+          if (!passwordValid) {
+            throw new UnauthorizedException("Invalid credentials");
+          }
           // Existing user: they must not already have a company membership.
           // The unique userId constraint is the final database safety boundary.
           const existingMembership = await tx.companyMembership.findUnique({
@@ -317,13 +528,16 @@ export class AuthService {
           });
         }
 
-        // Create the one membership for this account in the invited company.
+        // Create the one membership for this account in the invited company,
+        // carrying the portal grants assigned on the invitation.
         await tx.companyMembership.create({
           data: {
             userId: user.id,
             companyId: invitation.companyId,
             role: invitation.role,
             invitedByUserId: invitation.invitedByUserId,
+            portalAccess: (invitation.portalAccess ?? undefined) as any,
+            portalSubRoles: (invitation.portalSubRoles ?? undefined) as any,
             joinedAt: new Date(),
             status: "ACTIVE",
           },
@@ -333,6 +547,24 @@ export class AuthService {
         await tx.invitation.update({
           where: { id: data.token },
           data: { status: "ACCEPTED", acceptedByUserId: user.id, updatedAt: new Date() },
+        });
+
+        // Audit the acceptance atomically with membership creation (no secrets:
+        // the invitation token itself is deliberately not recorded).
+        await tx.auditLog?.create({
+          data: {
+            companyId: invitation.companyId,
+            actorUserId: user.id,
+            action: "INVITATION_ACCEPTED",
+            resourceType: "Invitation",
+            resourceId: invitation.id,
+            after: {
+              companyId: invitation.companyId,
+              role: invitation.role,
+              userId: user.id,
+              membershipStatus: "ACTIVE",
+            },
+          },
         });
 
         return user;
@@ -350,6 +582,56 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  /** Invitee-facing rejection: the invited email holder declines a pending
+   * invitation. InviteStatus has no REJECTED value, so rejection is recorded
+   * as REVOKED with an INVITATION_REJECTED audit event. */
+  async rejectInvitation(token: string, email: string) {
+    const normalizedEmail = normalizeEmail(email);
+    const invitation = await this.prisma.invitation.findUnique({
+      where: { id: token },
+      select: {
+        id: true,
+        companyId: true,
+        email: true,
+        role: true,
+        status: true,
+        expiresAt: true,
+      },
+    });
+    if (!invitation) throw new BadRequestException("Invalid invitation token");
+    if (invitation.email.toLowerCase() !== normalizedEmail) {
+      throw new BadRequestException("Invitation email does not match");
+    }
+    if (invitation.status !== "PENDING") {
+      throw new BadRequestException("Invitation already used or revoked");
+    }
+    if (invitation.expiresAt < new Date()) {
+      await this.prisma.invitation.updateMany({
+        where: { id: invitation.id, status: "PENDING" },
+        data: { status: "EXPIRED" },
+      });
+      throw new BadRequestException("Invitation has expired");
+    }
+
+    const claimed = await this.prisma.invitation.updateMany({
+      where: { id: invitation.id, status: "PENDING" },
+      data: { status: "REVOKED" },
+    });
+    if (claimed.count === 0) {
+      throw new BadRequestException("Invitation already used or revoked");
+    }
+    await this.prisma.auditLog?.create({
+      data: {
+        companyId: invitation.companyId,
+        action: "INVITATION_REJECTED",
+        resourceType: "Invitation",
+        resourceId: invitation.id,
+        after: { companyId: invitation.companyId, role: invitation.role },
+      },
+    });
+    return { rejected: true };
   }
 
   async updateProfile(userId: string, data: { name?: string; nameAr?: string; avatar?: string; locale?: string }) {

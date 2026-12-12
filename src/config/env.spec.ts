@@ -24,9 +24,34 @@ describe("parseEnv (T2.1 — config validation)", () => {
   });
 
   it("accepts every declared NODE_ENV value", () => {
+    const strongSecrets = {
+      JWT_SECRET: "prod-access-secret-with-at-least-32-chars",
+      JWT_REFRESH_SECRET: "prod-refresh-secret-with-at-least-32-chars",
+    };
     for (const nodeEnv of ["development", "test", "production"] as const) {
-      expect(parseEnv({ NODE_ENV: nodeEnv }).NODE_ENV).toBe(nodeEnv);
+      expect(parseEnv({ NODE_ENV: nodeEnv, ...strongSecrets }).NODE_ENV).toBe(nodeEnv);
     }
+  });
+
+  it("rejects known default JWT secrets in production but keeps dev defaults elsewhere", () => {
+    expect(() => parseEnv({ NODE_ENV: "production" })).toThrow(EnvValidationError);
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        JWT_SECRET: "dev-secret-change-in-production",
+        JWT_REFRESH_SECRET: "prod-refresh-secret-with-at-least-32-chars",
+      }),
+    ).toThrow(EnvValidationError);
+    expect(() =>
+      parseEnv({
+        NODE_ENV: "production",
+        JWT_SECRET: "short",
+        JWT_REFRESH_SECRET: "prod-refresh-secret-with-at-least-32-chars",
+      }),
+    ).toThrow(EnvValidationError);
+    expect(parseEnv({ NODE_ENV: "development" }).JWT_SECRET).toBe(
+      "dev-secret-change-in-production",
+    );
   });
 
   it("accepts an optional DATABASE_URL", () => {

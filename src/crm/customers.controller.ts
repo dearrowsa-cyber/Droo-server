@@ -9,7 +9,7 @@ import {
   UseGuards,
   Query,
 } from "@nestjs/common";
-import { IsString, IsOptional } from "class-validator";
+import { IsString, IsOptional, IsNumber, IsArray, IsDateString, IsEnum, Min } from "class-validator";
 import { CustomersService } from "./customers.service.js";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard.js";
 import { PermissionsGuard } from "../auth/guards/permissions.guard.js";
@@ -42,6 +42,10 @@ export class CreateCustomerBody {
 
   @IsOptional()
   @IsString()
+  fatherName?: string;
+
+  @IsOptional()
+  @IsString()
   fullName?: string;
 
   @IsOptional()
@@ -62,7 +66,15 @@ export class CreateCustomerBody {
 
   @IsOptional()
   @IsString()
+  secondaryPhone?: string;
+
+  @IsOptional()
+  @IsString()
   whatsappPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  landlinePhone?: string;
 
   @IsOptional()
   @IsString()
@@ -74,7 +86,27 @@ export class CreateCustomerBody {
 
   @IsOptional()
   @IsString()
+  unifiedNumber?: string;
+
+  @IsOptional()
+  @IsString()
   taxNumber?: string;
+
+  @IsOptional()
+  @IsDateString()
+  crExpiryDate?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  commercialRegisterExpiry?: string | null;
+
+  @IsOptional()
+  @IsString()
+  mainActivity?: string;
+
+  @IsOptional()
+  @IsString()
+  companySize?: string;
 
   @IsOptional()
   @IsString()
@@ -82,11 +114,116 @@ export class CreateCustomerBody {
 
   @IsOptional()
   @IsString()
+  region?: string;
+
+  @IsOptional()
+  @IsString()
   country?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  branchesCount?: number;
+
+  @IsOptional()
+  @IsString()
+  govSector?: string;
+
+  @IsOptional()
+  @IsString()
+  administration?: string;
+
+  @IsOptional()
+  @IsString()
+  department?: string;
+
+  @IsOptional()
+  @IsString()
+  tenderNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  contractNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  licenseNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  nonProfitType?: string;
+
+  @IsOptional()
+  @IsString()
+  financialInstitutionType?: string;
+
+  @IsOptional()
+  @IsString()
+  mediaPlatformType?: string;
+
+  @IsOptional()
+  @IsString()
+  audienceSize?: string;
+
+  @IsOptional()
+  @IsString()
+  contentNiche?: string;
+
+  @IsOptional()
+  @IsString()
+  collaborationAreas?: string;
+
+  @IsOptional()
+  @IsString()
+  managerName?: string;
+
+  @IsOptional()
+  @IsString()
+  nationalId?: string;
+
+  @IsOptional()
+  @IsString()
+  nationality?: string;
+
+  @IsOptional()
+  @IsString()
+  jobTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  establishmentType?: string;
 
   @IsOptional()
   @IsString()
   status?: string;
+
+  @IsOptional()
+  @IsString()
+  classification?: string;
+
+  @IsOptional()
+  @IsString()
+  satisfaction?: string;
+
+  @IsOptional()
+  @IsString()
+  satisfactionNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsArray()
+  interests?: string[];
+
+  @IsOptional()
+  @IsString()
+  billingAddress?: string;
 
   @IsOptional()
   @IsString()
@@ -97,109 +234,14 @@ export class CreateCustomerBody {
   assignedTo?: string;
 
   @IsOptional()
-  fatherName?: string;
-
-  @IsOptional()
-  secondaryPhone?: string;
-
-  @IsOptional()
-  landlinePhone?: string;
-
-  @IsOptional()
-  establishmentType?: string;
-
-  @IsOptional()
-  unifiedNumber?: string;
-
-  @IsOptional()
-  crExpiryDate?: string;
-
-  @IsOptional()
-  mainActivity?: string;
-
-  @IsOptional()
-  companySize?: string;
-
-  @IsOptional()
-  region?: string;
-
-  @IsOptional()
-  branchesCount?: number;
-
-  @IsOptional()
-  govSector?: string;
-
-  @IsOptional()
-  administration?: string;
-
-  @IsOptional()
-  department?: string;
-
-  @IsOptional()
-  tenderNumber?: string;
-
-  @IsOptional()
-  contractNumber?: string;
-
-  @IsOptional()
-  licenseNumber?: string;
-
-  @IsOptional()
-  nonProfitType?: string;
-
-  @IsOptional()
-  financialInstitutionType?: string;
-
-  @IsOptional()
-  mediaPlatformType?: string;
-
-  @IsOptional()
-  audienceSize?: string;
-
-  @IsOptional()
-  contentNiche?: string;
-
-  @IsOptional()
-  collaborationAreas?: string;
-
-  @IsOptional()
-  managerName?: string;
-
-  @IsOptional()
-  nationalId?: string;
-
-  @IsOptional()
-  nationality?: string;
-
-  @IsOptional()
-  jobTitle?: string;
+  @IsString()
+  leadId?: string | undefined;
 
   @IsOptional()
   relationships?: any;
 
   @IsOptional()
   relationshipStatuses?: any;
-
-  @IsOptional()
-  classification?: string;
-
-  @IsOptional()
-  source?: string;
-
-  @IsOptional()
-  satisfaction?: string;
-
-  @IsOptional()
-  satisfactionNotes?: string;
-
-  @IsOptional()
-  interests?: any;
-
-  @IsOptional()
-  tags?: any;
-
-  @IsOptional()
-  notes?: string;
 
   @IsOptional()
   associatedContacts?: any;
@@ -217,13 +259,10 @@ export class CreateCustomerBody {
   crmSalesInfo?: any;
 
   @IsOptional()
-  billingAddress?: string;
-
-  @IsOptional()
   ownerId?: string | null;
 
   @IsOptional()
-  leadId?: string | null;
+  tags?: any;
 }
 
 export class UpdateCustomerBody {
@@ -245,6 +284,10 @@ export class UpdateCustomerBody {
 
   @IsOptional()
   @IsString()
+  fatherName?: string;
+
+  @IsOptional()
+  @IsString()
   fullName?: string;
 
   @IsOptional()
@@ -265,7 +308,15 @@ export class UpdateCustomerBody {
 
   @IsOptional()
   @IsString()
+  secondaryPhone?: string;
+
+  @IsOptional()
+  @IsString()
   whatsappPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  landlinePhone?: string;
 
   @IsOptional()
   @IsString()
@@ -277,7 +328,27 @@ export class UpdateCustomerBody {
 
   @IsOptional()
   @IsString()
+  unifiedNumber?: string;
+
+  @IsOptional()
+  @IsString()
   taxNumber?: string;
+
+  @IsOptional()
+  @IsDateString()
+  crExpiryDate?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  commercialRegisterExpiry?: string | null;
+
+  @IsOptional()
+  @IsString()
+  mainActivity?: string;
+
+  @IsOptional()
+  @IsString()
+  companySize?: string;
 
   @IsOptional()
   @IsString()
@@ -285,11 +356,116 @@ export class UpdateCustomerBody {
 
   @IsOptional()
   @IsString()
+  region?: string;
+
+  @IsOptional()
+  @IsString()
   country?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  branchesCount?: number;
+
+  @IsOptional()
+  @IsString()
+  govSector?: string;
+
+  @IsOptional()
+  @IsString()
+  administration?: string;
+
+  @IsOptional()
+  @IsString()
+  department?: string;
+
+  @IsOptional()
+  @IsString()
+  tenderNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  contractNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  licenseNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  nonProfitType?: string;
+
+  @IsOptional()
+  @IsString()
+  financialInstitutionType?: string;
+
+  @IsOptional()
+  @IsString()
+  mediaPlatformType?: string;
+
+  @IsOptional()
+  @IsString()
+  audienceSize?: string;
+
+  @IsOptional()
+  @IsString()
+  contentNiche?: string;
+
+  @IsOptional()
+  @IsString()
+  collaborationAreas?: string;
+
+  @IsOptional()
+  @IsString()
+  managerName?: string;
+
+  @IsOptional()
+  @IsString()
+  nationalId?: string;
+
+  @IsOptional()
+  @IsString()
+  nationality?: string;
+
+  @IsOptional()
+  @IsString()
+  jobTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  establishmentType?: string;
 
   @IsOptional()
   @IsString()
   status?: string;
+
+  @IsOptional()
+  @IsString()
+  classification?: string;
+
+  @IsOptional()
+  @IsString()
+  satisfaction?: string;
+
+  @IsOptional()
+  @IsString()
+  satisfactionNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsArray()
+  interests?: string[];
+
+  @IsOptional()
+  @IsString()
+  billingAddress?: string;
 
   @IsOptional()
   @IsString()
@@ -300,109 +476,14 @@ export class UpdateCustomerBody {
   assignedTo?: string;
 
   @IsOptional()
-  fatherName?: string;
-
-  @IsOptional()
-  secondaryPhone?: string;
-
-  @IsOptional()
-  landlinePhone?: string;
-
-  @IsOptional()
-  establishmentType?: string;
-
-  @IsOptional()
-  unifiedNumber?: string;
-
-  @IsOptional()
-  crExpiryDate?: string;
-
-  @IsOptional()
-  mainActivity?: string;
-
-  @IsOptional()
-  companySize?: string;
-
-  @IsOptional()
-  region?: string;
-
-  @IsOptional()
-  branchesCount?: number;
-
-  @IsOptional()
-  govSector?: string;
-
-  @IsOptional()
-  administration?: string;
-
-  @IsOptional()
-  department?: string;
-
-  @IsOptional()
-  tenderNumber?: string;
-
-  @IsOptional()
-  contractNumber?: string;
-
-  @IsOptional()
-  licenseNumber?: string;
-
-  @IsOptional()
-  nonProfitType?: string;
-
-  @IsOptional()
-  financialInstitutionType?: string;
-
-  @IsOptional()
-  mediaPlatformType?: string;
-
-  @IsOptional()
-  audienceSize?: string;
-
-  @IsOptional()
-  contentNiche?: string;
-
-  @IsOptional()
-  collaborationAreas?: string;
-
-  @IsOptional()
-  managerName?: string;
-
-  @IsOptional()
-  nationalId?: string;
-
-  @IsOptional()
-  nationality?: string;
-
-  @IsOptional()
-  jobTitle?: string;
+  @IsString()
+  leadId?: string | undefined;
 
   @IsOptional()
   relationships?: any;
 
   @IsOptional()
   relationshipStatuses?: any;
-
-  @IsOptional()
-  classification?: string;
-
-  @IsOptional()
-  source?: string;
-
-  @IsOptional()
-  satisfaction?: string;
-
-  @IsOptional()
-  satisfactionNotes?: string;
-
-  @IsOptional()
-  interests?: any;
-
-  @IsOptional()
-  tags?: any;
-
-  @IsOptional()
-  notes?: string;
 
   @IsOptional()
   associatedContacts?: any;
@@ -420,13 +501,10 @@ export class UpdateCustomerBody {
   crmSalesInfo?: any;
 
   @IsOptional()
-  billingAddress?: string;
-
-  @IsOptional()
   ownerId?: string | null;
 
   @IsOptional()
-  leadId?: string | null;
+  tags?: any;
 }
 
 @UseGuards(JwtAuthGuard, EntitlementGuard, PermissionsGuard)

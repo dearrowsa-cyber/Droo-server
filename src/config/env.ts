@@ -64,9 +64,52 @@ export class EnvValidationError extends Error {
   }
 }
 
+const KNOWN_WEAK_SECRETS = new Set([
+  "dev-secret-change-in-production",
+  "dev-refresh-secret-change-in-production",
+  "secret",
+  "jwt-secret",
+  "refresh-secret",
+  "changeme",
+  "change-me",
+  "password",
+  "default",
+  "test",
+]);
+
+const PRODUCTION_SECRET_MIN_LENGTH = 32;
+
+function productionSecretIssues(data: Env): string[] {
+  if (data.NODE_ENV !== "production") return [];
+  const issues: string[] = [];
+  const secrets: Array<[string, string]> = [
+    ["JWT_SECRET", data.JWT_SECRET],
+    ["JWT_REFRESH_SECRET", data.JWT_REFRESH_SECRET],
+  ];
+  for (const [key, value] of secrets) {
+    if (!value || KNOWN_WEAK_SECRETS.has(value.toLowerCase())) {
+      issues.push(
+        `  - ${key}: must be set to a strong, unique secret in production (known default/weak values are rejected)`,
+      );
+    } else if (value.length < PRODUCTION_SECRET_MIN_LENGTH) {
+      issues.push(
+        `  - ${key}: must be at least ${PRODUCTION_SECRET_MIN_LENGTH} characters in production`,
+      );
+    }
+  }
+  if (data.JWT_SECRET && data.JWT_SECRET === data.JWT_REFRESH_SECRET) {
+    issues.push("  - JWT_REFRESH_SECRET: must differ from JWT_SECRET in production");
+  }
+  return issues;
+}
+
 export function parseEnv(raw: Record<string, string | undefined>): Env {
   const result = EnvSchema.safeParse(raw);
   if (result.success) {
+    const productionIssues = productionSecretIssues(result.data);
+    if (productionIssues.length > 0) {
+      throw new EnvValidationError(productionIssues.join("\n"));
+    }
     return result.data;
   }
   const issues = result.error.issues

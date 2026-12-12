@@ -1,0 +1,142 @@
+{
+  "id": "darrow-platform-env-template",
+  "name": "Droo Platform — Environment Template",
+  "values": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001",
+      "type": "default",
+      "enabled": true,
+      "description": "Base URL of Droo Backend (e.g. http://localhost:3001 or https://droo-server-production.up.railway.app)"
+    },
+    {
+      "key": "apiPrefix",
+      "value": "/api/v1",
+      "type": "default",
+      "enabled": true,
+      "description": "NestJS global prefix"
+    },
+    {
+      "key": "platformAdminEmail",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Platform Admin email (fill in local environment only)"
+    },
+    {
+      "key": "platformAdminPassword",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Platform Admin password (fill in local environment only)"
+    },
+    {
+      "key": "companyAdminEmail",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Company Admin email (fill in local environment only)"
+    },
+    {
+      "key": "companyAdminPassword",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Company Admin password (fill in local environment only)"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "JWT access token (auto-extracted after login)"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "JWT refresh token (auto-extracted after login)"
+    },
+    {
+      "key": "platformAdminId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Platform Admin user ID (auto-extracted)"
+    },
+    {
+      "key": "demoCompanyId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Demo company ID (auto-extracted or set manually)"
+    },
+    {
+      "key": "companyId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Company/tenant ID variable"
+    },
+    {
+      "key": "moduleKey",
+      "value": "crm",
+      "type": "string",
+      "enabled": true,
+      "description": "Catalog module key (e.g. crm, tasks, hr_core, finance, projects)"
+    },
+    {
+      "key": "planId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Subscription plan ID variable"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "User ID variable"
+    },
+    {
+      "key": "branchId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Branch ID variable"
+    },
+    {
+      "key": "sessionId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Impersonation/session ID variable"
+    },
+    {
+      "key": "jobKey",
+      "value": "trial_expiration",
+      "type": "string",
+      "enabled": true,
+      "description": "Platform job key (e.g. trial_expiration, stale_session_cleanup)"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Notification ID variable"
+    },
+    {
+      "key": "overrideId",
+      "value": "",
+      "type": "any",
+      "enabled": true,
+      "description": "Platform module override ID variable"
+    }
+  ],
+  "_postman_variable_scope": "environment",
+  "_postman_exported_at": "2026-12-09T16:30:00Z",
+  "_postman_exported_using": "Postman/11.x"
+}

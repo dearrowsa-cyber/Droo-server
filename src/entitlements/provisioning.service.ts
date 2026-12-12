@@ -80,20 +80,45 @@ export class ProvisioningService {
       select: { moduleKey: true },
     });
 
+    // D2: core modules are provisioned on every plan, even when stored
+    // PlanEntitlement rows are incomplete (calculation also enforces this).
+    const moduleKeys: string[] = [...CORE_MODULE_KEYS];
     for (const e of ents) {
+      if (!moduleKeys.includes(e.moduleKey)) moduleKeys.push(e.moduleKey);
+    }
+    // Only upsert CompanyModules for catalogued keys when a catalog is
+    // reachable (FK safety); with no catalog handle (unit mocks) use all keys.
+    let keysToProvision = moduleKeys;
+    try {
+      const catalog: any =
+        typeof (tx as any).moduleCatalog?.findMany === "function"
+          ? await (tx as any).moduleCatalog.findMany({
+              where: { key: { in: moduleKeys } },
+              select: { key: true },
+            })
+          : null;
+      if (Array.isArray(catalog)) {
+        const present = new Set(catalog.map((m: any) => m.key));
+        keysToProvision = moduleKeys.filter((k) => present.has(k));
+      }
+    } catch {
+      keysToProvision = moduleKeys;
+    }
+
+    for (const moduleKey of keysToProvision) {
       await tx.companyModule.upsert({
-        where: { companyId_moduleKey: { companyId, moduleKey: e.moduleKey } },
-        create: { companyId, moduleKey: e.moduleKey, isEnabled: true },
+        where: { companyId_moduleKey: { companyId, moduleKey } },
+        create: { companyId, moduleKey, isEnabled: true },
         update: { isEnabled: true },
       });
     }
 
     return {
       provisioned: true,
-      reason: ents.length > 0 ? "PROVISIONED" : "NO_PLAN_ENTITLEMENTS",
+      reason: ents.length > 0 || keysToProvision.length > 0 ? "PROVISIONED" : "NO_PLAN_ENTITLEMENTS",
       planCode: plan.code,
       subscriptionId: sub.id,
-      modules: ents.map((e) => e.moduleKey),
+      modules: keysToProvision,
     };
   }
 

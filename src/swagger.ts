@@ -26,7 +26,7 @@ export function setupSwagger(app: INestApplication): { uiUrl: string; jsonUrl: s
   }
 
   const config = new DocumentBuilder()
-    .setTitle("D-Arrow API")
+    .setTitle("D-Arrow Platform Admin API")
     .setDescription("D-Arrow NestJS backend API")
     .setVersion("1.0.0")
     .addServer(serverUrl, env.NODE_ENV === "production" ? "Production" : "Local development")
@@ -39,6 +39,8 @@ export function setupSwagger(app: INestApplication): { uiUrl: string; jsonUrl: s
       },
       "bearer",
     )
+    .addTag("Platform", "Platform administration endpoints")
+    .addTag("Auth", "Authentication endpoints")
     .build();
 
   const document = SwaggerModule.createDocument(app, config, {

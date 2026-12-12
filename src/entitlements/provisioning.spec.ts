@@ -46,14 +46,14 @@ describe("ProvisioningService", () => {
     expect(tx.companyModule.upsert).not.toHaveBeenCalled();
   });
 
-  it("creates one subscription + CompanyModule per plan entitlement (no add-ons)", async () => {
+  it("creates one subscription + CompanyModule per core module (union with plan entitlements, no add-ons)", async () => {
     const tx = makeTx();
     const svc = new ProvisioningService();
     const res = await svc.provisionCompany(tx, "c1");
     expect(res.provisioned).toBe(true);
     expect(tx.subscription.create).toHaveBeenCalledTimes(1);
-    expect(tx.companyModule.upsert).toHaveBeenCalledTimes(2);
-    expect(res.modules).toEqual(["crm", "tasks"]);
+    expect(tx.companyModule.upsert).toHaveBeenCalledTimes(5);
+    expect(res.modules).toEqual(["crm", "tasks", "hr_core", "finance", "projects"]);
     // add-ons are never auto-granted
     const granted = tx.companyModule.upsert.mock.calls.map((c: any[]) => c[0].create.moduleKey);
     expect(granted).not.toContain("real_estate");

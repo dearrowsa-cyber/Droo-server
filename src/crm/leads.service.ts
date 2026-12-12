@@ -4,8 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { LeadStatus } from "@prisma/client";
+import { LeadStatus, Prisma } from "@prisma/client";
 import { PrismaService } from "../common/prisma.service.js";
+import { IsOptional } from "class-validator";
 
 export class CreateLeadDto {
   companyId!: string;
@@ -16,11 +17,27 @@ export class CreateLeadDto {
   phone?: string;
   status?: string;
   source?: string;
+  sourceOther?: string;
+  serviceCategory?: string;
   priority?: string;
   assignedToId?: string;
   assignedTo?: string;
   contactId?: string;
   notes?: string;
+  tags?: string[];
+}
+
+export class ConvertLeadBody {
+  contactId!: string;
+
+  @IsOptional()
+  contactName?: string;
+
+  @IsOptional()
+  contactEmail?: string;
+
+  @IsOptional()
+  contactPhone?: string;
 }
 
 export function normalizeBackendStatus(status?: string): LeadStatus {
@@ -40,7 +57,6 @@ export class LeadsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(data: CreateLeadDto, requestingUserCompanyId: string) {
-    // The user can only create leads in their own company
     if (data.companyId !== requestingUserCompanyId) {
       throw new ForbiddenException("Cannot create a lead in a company you are not a member of");
     }
@@ -52,7 +68,6 @@ export class LeadsService {
       throw new NotFoundException("Company not found");
     }
 
-    // Tenant isolation: validate referenced contact belongs to this company
     if (data.contactId) {
       const contact = await this.prisma.customer.findFirst({
         where: { id: data.contactId, companyId: data.companyId, deletedAt: null },
@@ -62,7 +77,6 @@ export class LeadsService {
       }
     }
 
-    // Tenant isolation: validate assigned user belongs to this company
     let assignedToId: string | null = null;
     const rawAssigned = data.assignedToId || data.assignedTo;
     if (rawAssigned && rawAssigned.trim() !== "") {
@@ -93,10 +107,13 @@ export class LeadsService {
         phone: data.phone ?? null,
         status: normalizeBackendStatus(data.status),
         source: data.source ?? null,
+        sourceOther: data.sourceOther ?? null,
+        serviceCategory: data.serviceCategory ?? null,
         priority: data.priority ?? "medium",
         assignedToId,
         contactId: data.contactId ?? null,
         notes: data.notes ?? null,
+        tags: data.tags ?? Prisma.DbNull,
       },
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
@@ -183,10 +200,13 @@ export class LeadsService {
         ...(data.phone !== undefined && { phone: data.phone ?? null }),
         ...(data.status !== undefined && { status: normalizeBackendStatus(data.status) }),
         ...(data.source !== undefined && { source: data.source ?? null }),
+        ...(data.sourceOther !== undefined && { sourceOther: data.sourceOther ?? null }),
+        ...(data.serviceCategory !== undefined && { serviceCategory: data.serviceCategory ?? null }),
         ...(data.priority !== undefined && { priority: data.priority ?? "medium" }),
         ...(assignedToId !== undefined && { assignedToId }),
         ...(data.contactId !== undefined && { contactId: data.contactId ?? null }),
         ...(data.notes !== undefined && { notes: data.notes ?? null }),
+        ...(data.tags !== undefined && { tags: data.tags ?? Prisma.DbNull }),
       },
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
@@ -207,5 +227,34 @@ export class LeadsService {
       where: { id },
       data: { deletedAt: new Date() },
     });
+  }
+
+  async convert(id: string, dto: ConvertLeadBody, companyId: string, actorId: string) {
+    const lead = await this.prisma.lead.findFirst({
+      where: { id, companyId, deletedAt: null },
+    });
+    if (!lead) {
+      throw new NotFoundException("Lead not found");
+    }
+
+    const contact = await this.prisma.customer.create({
+      data: {
+        companyId: companyId as string,
+        accountName: dto.contactName ?? lead.companyName ?? lead.name,
+        email: dto.contactEmail ?? lead.email,
+        phone: dto.contactPhone ?? lead.phone,
+        deletedAt: null,
+      },
+    });
+
+    const converted = await this.prisma.lead.update({
+      where: { id },
+      data: { 
+        status: LeadStatus.CLOSED_WON,
+        contactId: contact.id,
+      },
+    });
+
+    return { lead: converted, contact };
   }
 }

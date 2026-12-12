@@ -11,10 +11,11 @@ import {
   UseGuards,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Request,
 } from "@nestjs/common";
-import { IsString, IsOptional, IsEnum, IsBoolean, IsInt, Min, IsUrl, IsDateString } from "class-validator";
+import { IsString, IsOptional, IsEnum, IsBoolean, IsInt, Min, Max, IsUrl, IsDateString } from "class-validator";
 import {
   ApiTags,
   ApiBearerAuth,
@@ -42,8 +43,9 @@ import { PlatformOnly } from "../auth/decorators/platform-only.decorator.js";
 import { PrismaService } from "../common/prisma.service.js";
 import { PlatformAuditService } from "./platform-audit.service.js";
 import { PlatformAnalyticsService } from "./platform-analytics.service.js";
-import { EntitlementService } from "../entitlements/entitlement.service.js";
-import { CORE_MODULE_KEYS } from "../entitlements/entitlement-keys.js";
+import { EntitlementService, planRank } from "../entitlements/entitlement.service.js";
+import { CORE_MODULE_KEYS, isCoreModule, summarizePlan } from "../entitlements/entitlement-keys.js";
+import { ResponseMessage } from "../common/decorators/response-message.decorator.js";
 import { ReconciliationService } from "../reconciliation/reconciliation.service.js";
 import { PlatformOpsService } from "./platform-ops.service.js";
 import { PlatformJobsService } from "./platform-jobs.service.js";
@@ -158,7 +160,7 @@ export class UpdatePlanDto {
   @IsString()
   nameAr?: string;
 
-  @ApiPropertyOptional({ description: "Plan description." })
+  @ApiPropertyOptional({ description: "Plan description.", example: "Plan for growing teams with advanced features" })
   @IsOptional()
   @IsString()
   description?: string;
@@ -168,51 +170,60 @@ export class UpdatePlanDto {
   @IsString()
   currency?: string;
 
-  @ApiPropertyOptional({ description: "Monthly price in minor units.", minimum: 0 })
+  @ApiPropertyOptional({ description: "Monthly price in minor units.", minimum: 0, example: 14900 })
   @IsOptional()
   @IsInt()
   @Min(0)
   priceMonthly?: number;
 
-  @ApiPropertyOptional({ description: "Yearly price in minor units.", minimum: 0 })
+  @ApiPropertyOptional({ description: "Yearly price in minor units.", minimum: 0, example: 149000 })
   @IsOptional()
   @IsInt()
   @Min(0)
   priceYearly?: number;
 
-  @ApiPropertyOptional({ description: "Maximum users included.", minimum: 1 })
+  @ApiPropertyOptional({ description: "Maximum users included.", minimum: 1, example: 50 })
   @IsOptional()
   @IsInt()
   @Min(1)
   maxUsers?: number;
 
-  @ApiPropertyOptional({ description: "Maximum branches included.", minimum: 1 })
+  @ApiPropertyOptional({ description: "Maximum branches included.", minimum: 1, example: 5 })
   @IsOptional()
   @IsInt()
   @Min(1)
   maxBranches?: number;
 
-  @ApiPropertyOptional({ description: "Storage quota in MB.", minimum: 0 })
+  @ApiPropertyOptional({ description: "Storage quota in MB.", minimum: 0, example: 20480 })
   @IsOptional()
   @IsInt()
   @Min(0)
   storageQuotaMb?: number;
 
-  @ApiPropertyOptional({ description: "Trial length in days.", minimum: 1 })
+  @ApiPropertyOptional({ description: "Trial length in days.", minimum: 1, example: 30 })
   @IsOptional()
   @IsInt()
   @Min(1)
   trialDays?: number;
 
-  @ApiPropertyOptional({ description: "Whether the plan is publicly selectable." })
+  @ApiPropertyOptional({ description: "Whether the plan is publicly selectable.", example: true })
   @IsOptional()
   @IsBoolean()
   isPublic?: boolean;
 
-  @ApiPropertyOptional({ description: "Whether the plan can be used." })
+  @ApiPropertyOptional({ description: "Whether the plan can be used.", example: true })
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    description: "Catalog module keys to include on the plan (additive; core modules are always included and cannot be removed via this field).",
+    type: [String],
+    example: ["crm", "tasks", "hr_core", "finance", "projects"],
+  })
+  @IsOptional()
+  @IsString({ each: true })
+  moduleKeys?: string[];
 }
 
 export class ChangeSubscriptionDto {
@@ -236,6 +247,129 @@ export class ChangeSubscriptionDto {
   billingInterval?: "MONTHLY" | "YEARLY";
 
   @ApiPropertyOptional({ description: "Reason recorded in subscription history." })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class CreateSubscriptionDto {
+  @ApiProperty({ description: "Target company id." })
+  @IsString()
+  companyId!: string;
+
+  @ApiPropertyOptional({ description: "Target plan id." })
+  @IsOptional()
+  @IsString()
+  planId?: string;
+
+  @ApiPropertyOptional({ description: "Target plan code (e.g. STARTER).", example: "STARTER" })
+  @IsOptional()
+  @IsString()
+  planCode?: string;
+
+  @ApiPropertyOptional({
+    description: "Initial subscription status.",
+    enum: ["TRIALING", "ACTIVE", "PAST_DUE", "GRACE_PERIOD", "SUSPENDED", "CANCELLED", "EXPIRED"],
+    example: "ACTIVE",
+  })
+  @IsOptional()
+  @IsEnum(["TRIALING", "ACTIVE", "PAST_DUE", "GRACE_PERIOD", "SUSPENDED", "CANCELLED", "EXPIRED"])
+  status?: "TRIALING" | "ACTIVE" | "PAST_DUE" | "GRACE_PERIOD" | "SUSPENDED" | "CANCELLED" | "EXPIRED";
+
+  @ApiPropertyOptional({ description: "Billing interval.", enum: ["MONTHLY", "YEARLY"], example: "MONTHLY" })
+  @IsOptional()
+  @IsEnum(["MONTHLY", "YEARLY"])
+  billingInterval?: "MONTHLY" | "YEARLY";
+
+  @ApiPropertyOptional({ description: "ISO period end override." })
+  @IsOptional()
+  @IsDateString()
+  currentPeriodEnd?: string;
+
+  @ApiPropertyOptional({ description: "Reason recorded in subscription history." })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class ChangePlanActionDto {
+  @ApiPropertyOptional({ description: "Target plan id." })
+  @IsOptional()
+  @IsString()
+  planId?: string;
+
+  @ApiPropertyOptional({ description: "Target plan code.", example: "PRO" })
+  @IsOptional()
+  @IsString()
+  planCode?: string;
+
+  @ApiPropertyOptional({ description: "Billing interval.", enum: ["MONTHLY", "YEARLY"], example: "MONTHLY" })
+  @IsOptional()
+  @IsEnum(["MONTHLY", "YEARLY"])
+  billingInterval?: "MONTHLY" | "YEARLY";
+
+  @ApiPropertyOptional({ description: "Reason recorded in subscription history." })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class RenewSubscriptionActionDto {
+  @ApiPropertyOptional({ description: "Billing interval.", enum: ["MONTHLY", "YEARLY"], example: "MONTHLY" })
+  @IsOptional()
+  @IsEnum(["MONTHLY", "YEARLY"])
+  billingInterval?: "MONTHLY" | "YEARLY";
+
+  @ApiPropertyOptional({ description: "Number of billing periods to extend (1-12).", minimum: 1, maximum: 12, example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  periods?: number;
+
+  @ApiPropertyOptional({ description: "Reason recorded in subscription history." })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class SubscriptionReasonDto {
+  @ApiPropertyOptional({ description: "Reason recorded in subscription history / audit." })
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class ValidatePlanChangeDto {
+  @ApiPropertyOptional({ description: "Target plan id to validate against current usage." })
+  @IsOptional()
+  @IsString()
+  planId?: string;
+
+  @ApiPropertyOptional({ description: "Target plan code." })
+  @IsOptional()
+  @IsString()
+  planCode?: string;
+
+  @ApiPropertyOptional({ description: "Proposed maxUsers to validate." })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxUsers?: number;
+
+  @ApiPropertyOptional({ description: "Proposed maxBranches to validate." })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxBranches?: number;
+
+  @ApiPropertyOptional({ description: "Proposed storageQuotaMb to validate." })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  storageQuotaMb?: number;
+
+  @ApiPropertyOptional({ description: "Optional reason." })
   @IsOptional()
   @IsString()
   reason?: string;
@@ -283,7 +417,7 @@ export class ToggleCompanyModuleDto {
 }
 
 export class PlatformOverrideDto {
-  @ApiProperty({ description: "Target company id." })
+  @ApiProperty({ description: "Target company id.", example: "cmp_abc123def456" })
   @IsString()
   companyId!: string;
 
@@ -295,12 +429,12 @@ export class PlatformOverrideDto {
   @IsEnum(["GRANT", "DENY"])
   overrideType!: "GRANT" | "DENY";
 
-  @ApiPropertyOptional({ description: "Reason recorded in audit log." })
+  @ApiPropertyOptional({ description: "Reason recorded in audit log.", example: "Granted CRM module for enterprise trial" })
   @IsOptional()
   @IsString()
   reason?: string;
 
-  @ApiPropertyOptional({ description: "ISO expiry timestamp; empty means no expiry." })
+  @ApiPropertyOptional({ description: "ISO expiry timestamp; empty means no expiry.", example: "2027-12-31T23:59:59Z" })
   @IsOptional()
   @IsDateString()
   expiresAt?: string;
@@ -350,6 +484,12 @@ export class ChangeStaffRoleDto {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function normalizePlan(plan: any): any {
+  if (!plan || typeof plan !== "object") return plan;
+  const { limits, capabilities } = summarizePlan(plan);
+  return { ...plan, limits, capabilities };
+}
 
 function actorOf(req: any): { actorId: string; actorEmail: string; ip: string; ua: string } {
   const user = req.user ?? {};
@@ -595,14 +735,14 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Tenants")
   @ApiOperation({ summary: "Change company lifecycle status", description: "Change company lifecycle status. Authentication: Bearer JWT (platform staff only). Required permission: companies.write." })
-  @ApiParam({ name: "id", description: "Resource identifier", type: String })
-  @ApiBody({ type: ChangeCompanyStatusDto, required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "id", description: "Resource identifier", type: String, example: "cmp_abc123def456" })
+  @ApiBody({ type: ChangeCompanyStatusDto, required: true, schema: { example: { status: "SUSPENDED" } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "cmp_abc123def456", status: "SUSPENDED", subscription: { plan: { code: "STARTER" } } }, message: "Company status updated" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed", errors: { status: ["status must be one of the following values: ACTIVE, SUSPENDED, ARCHIVED, PROVISIONING, PENDING_SETUP"] } } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Company not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Patch("companies/:id/status")
   async changeCompanyStatus(@Request() req: any, @Param("id") id: string, @Body() body: ChangeCompanyStatusDto) {
     const actor = actorOf(req);
@@ -693,11 +833,140 @@ export class PlatformController {
   @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
   @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
   @Get("plans")
+  @ResponseMessage("Plans listed")
   async listPlans() {
-    return this.prisma.subscriptionPlan.findMany({
+    const plans = await this.prisma.subscriptionPlan.findMany({
       include: { entitlements: true, _count: { select: { subscriptions: true } } },
       orderBy: { createdAt: "desc" },
     });
+    return plans.map((p) => normalizePlan(p));
+  }
+
+  @PlatformOnly()
+  @RequirePlatformPermission("plans.read")
+  @ApiTags("Platform", "Plans")
+  @ApiOperation({ summary: "Get subscription plan details", description: "Get a plan by id or code with normalized limits and capabilities (core modules guaranteed). Authentication: Bearer JWT (platform staff only). Required permission: plans.read." })
+  @ApiParam({ name: "id", description: "Plan id or plan code", type: String })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, description: "Plan not found", type: ApiErrorResponseDto })
+  @Get("plans/:id")
+  @ResponseMessage("Plan retrieved")
+  async getPlan(@Param("id") id: string) {
+    const plan = await this.prisma.subscriptionPlan.findFirst({
+      where: { OR: [{ id }, { code: id }, { code: id.toUpperCase() }] },
+      include: { entitlements: true, _count: { select: { subscriptions: true } } },
+    });
+    if (!plan) throw new NotFoundException("Plan not found");
+    return normalizePlan(plan);
+  }
+
+  @PlatformOnly()
+  @RequirePlatformPermission("plans.read")
+  @ApiTags("Platform", "Plans")
+  @ApiOperation({ summary: "Retrieve plan limits and capabilities", description: "Resolved usage limits (UNSET/UNLIMITED/LIMITED) and capabilities; core modules are guaranteed on every plan. Authentication: Bearer JWT (platform staff only). Required permission: plans.read." })
+  @ApiParam({ name: "id", description: "Plan id or plan code", type: String })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, description: "Plan not found", type: ApiErrorResponseDto })
+  @Get("plans/:id/limits")
+  @ResponseMessage("Plan limits retrieved")
+  async getPlanLimits(@Param("id") id: string) {
+    const plan = await this.prisma.subscriptionPlan.findFirst({
+      where: { OR: [{ id }, { code: id }, { code: id.toUpperCase() }] },
+      include: { entitlements: true },
+    });
+    if (!plan) throw new NotFoundException("Plan not found");
+    const { limits, capabilities } = summarizePlan(plan);
+    return {
+      planId: plan.id,
+      planCode: plan.code,
+      limits,
+      quotas: {
+        maxUsers: plan.maxUsers,
+        maxBranches: plan.maxBranches,
+        storageQuotaMb: plan.storageQuotaMb,
+        trialDays: plan.trialDays,
+      },
+      capabilities,
+      coreModules: [...CORE_MODULE_KEYS],
+    };
+  }
+
+  @PlatformOnly()
+  @RequirePlatformPermission("plans.write")
+  @ApiTags("Platform", "Plans")
+  @ApiOperation({ summary: "Validate a plan change without persisting", description: "Validates proposed limits / target plan against current usage of subscribed companies. Authentication: Bearer JWT (platform staff only). Required permission: plans.write." })
+  @ApiParam({ name: "id", description: "Plan id or code (for target-plan validation, the body planId/planCode takes precedence)", type: String })
+  @ApiBody({ type: ValidatePlanChangeDto, required: false })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
+  @ApiResponse({ status: 404, description: "Plan not found", type: ApiErrorResponseDto })
+  @Post("plans/:id/validate-change")
+  @ResponseMessage("Plan change validated")
+  async validatePlanChange(@Param("id") id: string, @Body() body: ValidatePlanChangeDto) {
+    const plan = await this.prisma.subscriptionPlan.findFirst({
+      where: { OR: [{ id }, { code: id }, { code: id.toUpperCase() }] },
+      include: { entitlements: true, _count: { select: { subscriptions: true } } },
+    });
+    if (!plan) throw new NotFoundException("Plan not found");
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    if (body.maxUsers !== undefined && body.maxUsers < 0) errors.push("maxUsers must be >= 0");
+    if (body.maxBranches !== undefined && body.maxBranches < 0) errors.push("maxBranches must be >= 0");
+    if (body.storageQuotaMb !== undefined && body.storageQuotaMb < 0) errors.push("storageQuotaMb must be >= 0");
+
+    // Usage of companies currently subscribed to this plan.
+    const subscribedCompanyIds = (
+      await this.prisma.subscription.findMany({
+        where: { planId: plan.id },
+        select: { companyId: true },
+      })
+    ).map((s) => s.companyId);
+    if (subscribedCompanyIds.length > 0) {
+      const [users, branches] = await Promise.all([
+        this.prisma.companyMembership.count({ where: { companyId: { in: subscribedCompanyIds } } }),
+        this.prisma.branch.count({ where: { companyId: { in: subscribedCompanyIds }, deletedAt: null } }),
+      ]);
+      const proposedUsers = body.maxUsers ?? plan.maxUsers;
+      const proposedBranches = body.maxBranches ?? plan.maxBranches;
+      if (proposedUsers > 0 && users > proposedUsers) {
+        warnings.push(`Proposed maxUsers (${proposedUsers}) is below current subscribed usage (${users} users across ${subscribedCompanyIds.length} companies)`);
+      }
+      if (proposedBranches > 0 && branches > proposedBranches) {
+        warnings.push(`Proposed maxBranches (${proposedBranches}) is below current subscribed usage (${branches} branches)`);
+      }
+    }
+
+    if (body.planId || body.planCode) {
+      const target = await this.prisma.subscriptionPlan.findFirst({
+        where: {
+          OR: [
+            ...(body.planId ? [{ id: body.planId }] : []),
+            ...(body.planCode ? [{ code: body.planCode }, { code: body.planCode.toUpperCase() }] : []),
+          ],
+        },
+      });
+      if (!target) errors.push("Target plan not found");
+      else if (!target.isActive) errors.push("Target plan is not active");
+      else if (target.id === plan.id) warnings.push("Target plan is the same as the current plan");
+    }
+
+    const { limits, capabilities } = summarizePlan(plan);
+    return {
+      valid: errors.length === 0,
+      errors,
+      warnings,
+      planId: plan.id,
+      planCode: plan.code,
+      coreModulesGuaranteed: [...CORE_MODULE_KEYS],
+      limits,
+      capabilities,
+    };
   }
 
   @PlatformOnly()
@@ -705,13 +974,13 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Plans")
   @ApiOperation({ summary: "Create a subscription plan", description: "Create a subscription plan. Authentication: Bearer JWT (platform staff only). Required permission: plans.write." })
-  @ApiBody({ type: CreatePlanDto, required: true })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiBody({ type: CreatePlanDto, required: true, schema: { example: { code: "pro", name: "Pro", nameAr: "احترافي", description: "For growing teams", currency: "SAR", priceMonthly: 9900, priceYearly: 99000, maxUsers: 25, maxBranches: 3, storageQuotaMb: 10240, trialDays: 14, isPublic: true, isActive: true, moduleKeys: ["crm", "tasks", "hr_core"] } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "plan_xyz789", code: "pro", name: "Pro", nameAr: "احترافي", description: "For growing teams", currency: "SAR", priceMonthly: 9900, priceYearly: 99000, maxUsers: 25, maxBranches: 3, storageQuotaMb: 10240, trialDays: 14, isPublic: true, isActive: true, entitlements: [{ moduleKey: "crm", isIncluded: true }, { moduleKey: "tasks", isIncluded: true }, { moduleKey: "hr_core", isIncluded: true }] }, message: "Plan created" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Plan with code \"pro\" already exists" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Plan code already exists" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("plans")
   async createPlan(@Request() req: any, @Body() body: CreatePlanDto) {
     const actor = actorOf(req);
@@ -719,6 +988,35 @@ export class PlatformController {
     const existing = await this.prisma.subscriptionPlan.findUnique({ where: { code: body.code } });
     if (existing) {
       throw new BadRequestException(`Plan with code "${body.code}" already exists`);
+    }
+
+    // D2: every plan includes all core modules. Stored rows are created for
+    // catalogued keys (FK safety); calculation enforces core regardless.
+    const requestedKeys = [...new Set([...CORE_MODULE_KEYS, ...(body.moduleKeys ?? [])])];
+    let keysToCreate = requestedKeys;
+    try {
+      const catalog: any =
+        typeof (this.prisma as any).moduleCatalog?.findMany === "function"
+          ? await this.prisma.moduleCatalog.findMany({
+              where: { key: { in: requestedKeys } },
+              select: { key: true },
+            })
+          : null;
+      if (Array.isArray(catalog)) {
+        const present = new Set(catalog.map((m: any) => m.key));
+        const missingRequested = (body.moduleKeys ?? []).filter((k) => !present.has(k));
+        if (missingRequested.length > 0 && (body.moduleKeys?.length ?? 0) > 0) {
+          // Only reject explicitly requested unknown keys when the catalog
+          // actually responded with rows; an empty catalog falls back below.
+          if (present.size > 0) {
+            throw new BadRequestException(`Module(s) not found in catalog: ${missingRequested.join(", ")}`);
+          }
+        }
+        keysToCreate = requestedKeys.filter((k) => present.has(k));
+      }
+    } catch (e) {
+      if (e instanceof BadRequestException) throw e;
+      keysToCreate = requestedKeys;
     }
 
     const plan = await this.prisma.subscriptionPlan.create({
@@ -736,9 +1034,9 @@ export class PlatformController {
         trialDays: body.trialDays ?? 14,
         isPublic: body.isPublic ?? true,
         isActive: body.isActive ?? true,
-        entitlements: body.moduleKeys?.length
+        entitlements: keysToCreate.length
           ? {
-              create: body.moduleKeys.map((mk) => ({ moduleKey: mk, isIncluded: true })),
+              create: keysToCreate.map((mk) => ({ moduleKey: mk, isIncluded: true })),
             }
           : undefined,
       },
@@ -757,15 +1055,15 @@ export class PlatformController {
   @RequirePlatformPermission("plans.write")
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Plans")
-  @ApiOperation({ summary: "Update a subscription plan", description: "Update a subscription plan. Authentication: Bearer JWT (platform staff only). Required permission: plans.write. Returns HTTP 201 (NestJS default for POST)." })
-  @ApiParam({ name: "id", description: "Resource identifier", type: String })
-  @ApiBody({ type: UpdatePlanDto, required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiOperation({ summary: "Update a subscription plan", description: "Update a subscription plan. Authentication: Bearer JWT (platform staff only). Required permission: plans.write." })
+  @ApiParam({ name: "id", description: "Resource identifier", type: String, example: "plan_xyz789" })
+  @ApiBody({ type: UpdatePlanDto, required: true, schema: { example: { name: "Pro Plus", priceMonthly: 14900, priceYearly: 149000, maxUsers: 50, isActive: true } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "plan_xyz789", code: "pro", name: "Pro Plus", priceMonthly: 14900, priceYearly: 149000, maxUsers: 50, isActive: true, entitlements: [] }, message: "Plan updated" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Plan not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Put("plans/:id")
   async updatePlan(@Request() req: any, @Param("id") id: string, @Body() body: UpdatePlanDto) {
     const actor = actorOf(req);
@@ -805,13 +1103,13 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Plans")
   @ApiOperation({ summary: "Delete an unused subscription plan", description: "Delete an unused subscription plan. Authentication: Bearer JWT (platform staff only). Required permission: plans.write." })
-  @ApiParam({ name: "id", description: "Resource identifier", type: String })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "id", description: "Resource identifier", type: String, example: "plan_xyz789" })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { removed: true, code: "pro" }, message: "Plan deleted" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Cannot delete a plan that has active subscriptions" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Plan not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Delete("plans/:id")
   async deletePlan(@Request() req: any, @Param("id") id: string) {
     const actor = actorOf(req);
@@ -835,14 +1133,14 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Plans")
   @ApiOperation({ summary: "Add or enable a module entitlement on a plan", description: "Add or enable a module entitlement on a plan. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
-  @ApiParam({ name: "planId", description: "Subscription plan identifier", type: String })
-  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "planId", description: "Subscription plan identifier", type: String, example: "plan_xyz789" })
+  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String, example: "finance" })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "ent_abc123", planId: "plan_xyz789", moduleKey: "finance", isIncluded: true }, message: "Entitlement added" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Plan not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("plans/:planId/entitlements/:moduleKey")
   async addPlanEntitlement(@Request() req: any, @Param("planId") planId: string, @Param("moduleKey") moduleKey: string) {
     const actor = actorOf(req);
@@ -870,15 +1168,15 @@ export class PlatformController {
   @PlatformOnly()
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Plans")
-  @ApiOperation({ summary: "Remove a module entitlement from a plan", description: "Remove a module entitlement from a plan. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only. Returns HTTP 201 (NestJS default for POST)." })
-  @ApiParam({ name: "planId", description: "Subscription plan identifier", type: String })
-  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiOperation({ summary: "Remove a module entitlement from a plan", description: "Remove a module entitlement from a plan. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
+  @ApiParam({ name: "planId", description: "Subscription plan identifier", type: String, example: "plan_xyz789" })
+  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String, example: "finance" })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { removed: true }, message: "Entitlement removed" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Plan entitlement not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Delete("plans/:planId/entitlements/:moduleKey")
   async removePlanEntitlement(@Request() req: any, @Param("planId") planId: string, @Param("moduleKey") moduleKey: string) {
     const actor = actorOf(req);
@@ -931,15 +1229,15 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Subscriptions")
   @ApiOperation({ summary: "Change a company subscription (transactional history)", description: "Change a company subscription (transactional history). Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
-  @ApiParam({ name: "companyId", description: "Company (tenant) identifier", type: String })
-  @ApiBody({ type: ChangeSubscriptionDto, required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "companyId", description: "Company (tenant) identifier", type: String, example: "cmp_abc123def456" })
+  @ApiBody({ type: ChangeSubscriptionDto, required: true, schema: { example: { planId: "plan_xyz789", status: "ACTIVE", billingInterval: "MONTHLY", reason: "Plan upgrade for growing team" } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "sub_lmn456", companyId: "cmp_abc123def456", planId: "plan_xyz789", status: "ACTIVE", billingInterval: "MONTHLY" }, message: "Subscription changed" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Target plan not found or not active" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Subscription not found for company" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Put("subscriptions/:companyId")
   async changeSubscription(@Request() req: any, @Param("companyId") companyId: string, @Body() body: ChangeSubscriptionDto) {
     const actor = actorOf(req);
@@ -1040,13 +1338,13 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Module Catalog")
   @ApiOperation({ summary: "Create a module catalog entry", description: "Create a module catalog entry. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
-  @ApiBody({ type: UpsertModuleDto, required: true })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiBody({ type: UpsertModuleDto, required: true, schema: { example: { key: "real_estate", name: "Real Estate", nameAr: "العقارات", description: "Real estate management module", category: "OPERATIONS", icon: "building", isActive: true } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "mod_real_estate", key: "real_estate", name: "Real Estate", nameAr: "العقارات", description: "Real estate management module", category: "OPERATIONS", icon: "building", isActive: true }, message: "Module created" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: 'Module with key "real_estate" already exists' } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Module key already exists" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("modules")
   async createModule(@Request() req: any, @Body() body: UpsertModuleDto) {
     const actor = actorOf(req);
@@ -1075,15 +1373,15 @@ export class PlatformController {
   @PlatformOnly()
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Module Catalog")
-  @ApiOperation({ summary: "Update a module catalog entry", description: "Update a module catalog entry. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only. Returns HTTP 201 (NestJS default for POST)." })
-  @ApiParam({ name: "id", description: "Resource identifier", type: String })
-  @ApiBody({ type: UpsertModuleDto, description: "Partial update; only supplied fields are changed.", required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiOperation({ summary: "Update a module catalog entry", description: "Update a module catalog entry. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
+  @ApiParam({ name: "id", description: "Resource identifier", type: String, example: "mod_real_estate" })
+  @ApiBody({ type: UpsertModuleDto, description: "Partial update; only supplied fields are changed.", required: true, schema: { example: { name: "Real Estate Pro", isActive: true } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "mod_real_estate", key: "real_estate", name: "Real Estate Pro", isActive: true }, message: "Module updated" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Module not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Put("modules/:id")
   async updateModule(@Request() req: any, @Param("id") id: string, @Body() body: Partial<UpsertModuleDto>) {
     const actor = actorOf(req);
@@ -1114,13 +1412,13 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Module Catalog")
   @ApiOperation({ summary: "Delete an unused module catalog entry", description: "Delete an unused module catalog entry. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
-  @ApiParam({ name: "id", description: "Resource identifier", type: String })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "id", description: "Resource identifier", type: String, example: "mod_real_estate" })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { removed: true, key: "real_estate" }, message: "Module deleted" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Cannot delete a module that is configured for one or more companies" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Module not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Delete("modules/:id")
   async deleteModule(@Request() req: any, @Param("id") id: string) {
     const actor = actorOf(req);
@@ -1175,16 +1473,16 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Company Modules")
   @ApiOperation({ summary: "Enable a module for a company (entitlement-gated)", description: "Enable a module for a company (entitlement-gated). Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
-  @ApiParam({ name: "companyId", description: "Company (tenant) identifier", type: String })
-  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String })
-  @ApiBody({ type: ToggleCompanyModuleDto, required: false })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "companyId", description: "Company (tenant) identifier", type: String, example: "cmp_abc123def456" })
+  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String, example: "finance" })
+  @ApiBody({ type: ToggleCompanyModuleDto, required: false, schema: { example: { isEnabled: true } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "cm_xyz789", companyId: "cmp_abc123def456", moduleKey: "finance", isEnabled: true }, message: "Module enabled" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Company has no subscription; cannot activate modules" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Module \"finance\" is not included in the company's plan entitlement" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Company not found" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("company-modules/:companyId/:moduleKey/enable")
   async enableCompanyModule(@Request() req: any, @Param("companyId") companyId: string, @Param("moduleKey") moduleKey: string, @Body() body?: ToggleCompanyModuleDto) {
     const actor = actorOf(req);
@@ -1245,17 +1543,17 @@ export class PlatformController {
   @PlatformOnly()
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Company Modules")
-  @ApiOperation({ summary: "Disable a module for a company", description: "Disable a module for a company. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only. Returns HTTP 201 (NestJS default for POST)." })
-  @ApiParam({ name: "companyId", description: "Company (tenant) identifier", type: String })
-  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String })
-  @ApiBody({ type: ToggleCompanyModuleDto, required: false })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiOperation({ summary: "Disable a module for a company", description: "Disable a module for a company. Authentication: Bearer JWT (platform staff only). Base platform-admin gate only." })
+  @ApiParam({ name: "companyId", description: "Company (tenant) identifier", type: String, example: "cmp_abc123def456" })
+  @ApiParam({ name: "moduleKey", description: "Module catalog key", type: String, example: "finance" })
+  @ApiBody({ type: ToggleCompanyModuleDto, required: false, schema: { example: { isEnabled: false } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "cm_xyz789", companyId: "cmp_abc123def456", moduleKey: "finance", isEnabled: false }, message: "Module disabled" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Module is not active in the global catalog" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Module \"finance\" is platform-denied for this company" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Company module configuration not found" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("company-modules/:companyId/:moduleKey/disable")
   async disableCompanyModule(@Request() req: any, @Param("companyId") companyId: string, @Param("moduleKey") moduleKey: string, @Body() body?: ToggleCompanyModuleDto) {
     const actor = actorOf(req);
@@ -1336,13 +1634,14 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Overrides")
   @ApiOperation({ summary: "Create or update a platform module override", description: "Create or update a platform module override. Authentication: Bearer JWT (platform staff only). Required permission: overrides.write." })
-  @ApiBody({ type: PlatformOverrideDto, required: true })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiBody({ type: PlatformOverrideDto, required: true, schema: { example: { companyId: "cmp_abc123def456", moduleKey: "crm", overrideType: "GRANT", reason: "Granted CRM module for enterprise trial", expiresAt: "2027-12-31T23:59:59Z" } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "ovr_abc123", companyId: "cmp_abc123def456", moduleKey: "crm", overrideType: "GRANT", reason: "Granted CRM module for enterprise trial", expiresAt: "2027-12-31T23:59:59Z" }, message: "Override created" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Company not found" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("overrides")
   async createOverride(@Request() req: any, @Body() body: PlatformOverrideDto) {
     const actor = actorOf(req);
@@ -1406,15 +1705,15 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Global Users")
   @ApiOperation({ summary: "Change a tenant user's membership status (self-protected)", description: "Change a tenant user's membership status (self-protected). Authentication: Bearer JWT (platform staff only). Required permission: users.write." })
-  @ApiParam({ name: "userId", description: "User identifier", type: String })
-  @ApiBody({ type: ChangeUserStatusDto, required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "userId", description: "User identifier", type: String, example: "usr_abc123def456" })
+  @ApiBody({ type: ChangeUserStatusDto, required: true, schema: { example: { status: "SUSPENDED" } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "usr_abc123def456", status: "SUSPENDED", companyId: "cmp_abc123def456" }, message: "User status updated" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Platform administrators cannot modify their own tenant identity here" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "User membership not found" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Patch("users/:userId/status")
   async changeUserStatus(
     @Request() req: any,
@@ -1459,15 +1758,15 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Global Users")
   @ApiOperation({ summary: "Change a tenant user's role (self-protected)", description: "Change a tenant user's role (self-protected). Authentication: Bearer JWT (platform staff only). Required permission: users.write." })
-  @ApiParam({ name: "userId", description: "User identifier", type: String })
-  @ApiBody({ type: ChangeUserRoleDto, required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "userId", description: "User identifier", type: String, example: "usr_abc123def456" })
+  @ApiBody({ type: ChangeUserRoleDto, required: true, schema: { example: { role: "MANAGER" } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "usr_abc123def456", role: "MANAGER", companyId: "cmp_abc123def456" }, message: "User role updated" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Platform administrators cannot modify their own tenant identity here" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "User membership not found" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Patch("users/:userId/role")
   async changeUserRole(
     @Request() req: any,
@@ -1664,12 +1963,12 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Impersonation")
   @ApiOperation({ summary: "Start an audited impersonation session", description: "Start an audited impersonation session. Authentication: Bearer JWT (platform staff only). Required permission: impersonation.start." })
-  @ApiBody({ type: StartImpersonationDto, required: true })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiBody({ type: StartImpersonationDto, required: true, schema: { example: { companyId: "cmp_abc123def456", targetUserId: "usr_target_789", reason: "Support ticket investigation" } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "imp_xyz789", expiresAt: "2026-12-09T17:00:00Z", companyName: "Demo Company" }, message: "Impersonation session started" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "A reason (min 3 chars) is required to start impersonation" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("impersonation")
   async startImpersonation(@Request() req: any, @Body() body: StartImpersonationDto) {
     const actor = actorOf(req);
@@ -1824,15 +2123,15 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Staff")
   @ApiOperation({ summary: "Change a platform staff role (self-protected)", description: "Change a platform staff role (self-protected). Authentication: Bearer JWT (platform staff only). Required permission: staff.manage." })
-  @ApiParam({ name: "id", description: "Resource identifier", type: String })
-  @ApiBody({ type: ChangeStaffRoleDto, required: true })
-  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "id", description: "Resource identifier", type: String, example: "usr_staff_456" })
+  @ApiBody({ type: ChangeStaffRoleDto, required: true, schema: { example: { role: "SUPPORT" } } })
+  @ApiOkResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { id: "usr_staff_456", email: "staff@darrow.local", platformRole: "SUPPORT" }, message: "Staff role changed" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Platform administrators cannot change their own role" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Platform staff not found" } } })
+  @ApiResponse({ status: 409, description: "Conflict with current state", type: ApiErrorResponseDto, schema: { example: { statusCode: 409, message: "Conflict with current state" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Patch("staff/:id/role")
   async changeStaffRole(@Request() req: any, @Param("id") id: string, @Body() body: ChangeStaffRoleDto) {
     const actor = actorOf(req);
@@ -1932,13 +2231,13 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Jobs")
   @ApiOperation({ summary: "Run a platform job now (operations.manage)", description: "Run a platform job now (operations.manage). Authentication: Bearer JWT (platform staff only). Required permission: operations.manage." })
-  @ApiParam({ name: "key", description: "Platform job key (for example trial_expiration)", type: String })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiParam({ name: "key", description: "Platform job key (for example trial_expiration)", type: String, example: "trial_expiration" })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { key: "trial_expiration", processed: 3 }, message: "Job executed" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Job not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("jobs/:key/run")
   async runJob(@Request() req: any, @Param("key") key: string) {
     const actor = actorOf(req);
@@ -1952,15 +2251,15 @@ export class PlatformController {
   @RequirePlatformPermission("operations.manage")
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Jobs")
-  @ApiOperation({ summary: "Enable or disable a platform job (operations.manage)", description: "Enable or disable a platform job (operations.manage). Authentication: Bearer JWT (platform staff only). Required permission: operations.manage. Returns HTTP 201 (NestJS default for POST)." })
-  @ApiParam({ name: "key", description: "Platform job key (for example trial_expiration)", type: String })
-  @ApiBody({ description: "Request body", schema: { type: "object", properties: { enabled: { type: "boolean", example: true } }, required: ["enabled"] } })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto })
+  @ApiOperation({ summary: "Enable or disable a platform job (operations.manage)", description: "Enable or disable a platform job (operations.manage). Authentication: Bearer JWT (platform staff only). Required permission: operations.manage." })
+  @ApiParam({ name: "key", description: "Platform job key (for example trial_expiration)", type: String, example: "trial_expiration" })
+  @ApiBody({ description: "Request body", schema: { type: "object", properties: { enabled: { type: "boolean", example: true } }, required: ["enabled"], example: { enabled: true } } })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { key: "trial_expiration", enabled: true }, message: "Job enabled" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Referenced resource not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Job not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("jobs/:key/enable")
   async enableJob(@Request() req: any, @Param("key") key: string, @Body() body: { enabled: boolean }) {
     const actor = actorOf(req);
@@ -2119,12 +2418,13 @@ export class PlatformController {
   /** @swagger-doc-generated */
   @ApiTags("Platform", "Entitlements")
   @ApiOperation({ summary: "Ensure all core modules are entitled on a plan", description: "Idempotently adds/updates PlanEntitlement rows for every core module (crm, tasks, hr_core, finance, projects). Does not remove add-on entitlements. Authentication: Bearer JWT (platform staff only). Required permission: plans.write." })
-  @ApiParam({ name: "planId", description: "Subscription plan identifier", type: String })
-  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto })
-  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto })
-  @ApiResponse({ status: 404, description: "Plan not found", type: ApiErrorResponseDto })
+  @ApiParam({ name: "planId", description: "Subscription plan identifier", type: String, example: "plan_xyz789" })
+  @ApiCreatedResponse({ description: "Success (envelope { data, message })", type: ApiSuccessEnvelopeDto, schema: { example: { data: { planId: "plan_xyz789", planCode: "pro", coreModules: ["crm", "tasks", "hr_core", "finance", "projects"] }, message: "Core modules synced" } } })
+  @ApiResponse({ status: 400, description: "Validation or business-rule failure", type: ApiErrorResponseDto, schema: { example: { statusCode: 400, message: "Validation failed" } } })
+  @ApiResponse({ status: 401, description: "Missing/invalid bearer token", type: ApiErrorResponseDto, schema: { example: { statusCode: 401, message: "Missing/invalid bearer token" } } })
+  @ApiResponse({ status: 403, description: "Not platform staff or missing required permission", type: ApiErrorResponseDto, schema: { example: { statusCode: 403, message: "Not platform staff or missing required permission" } } })
+  @ApiResponse({ status: 404, description: "Plan not found", type: ApiErrorResponseDto, schema: { example: { statusCode: 404, message: "Plan not found" } } })
+  @ApiResponse({ status: 500, description: "Unexpected server error", type: ApiErrorResponseDto, schema: { example: { statusCode: 500, message: "Unexpected server error" } } })
   @Post("plans/:planId/sync-core")
   async syncPlanCore(@Request() req: any, @Param("planId") planId: string) {
     const actor = actorOf(req);

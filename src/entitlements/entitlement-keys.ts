@@ -69,3 +69,112 @@ export function isSharedModule(key: string): boolean {
 export function isUnclassifiedModule(key: string): boolean {
   return (UNCLASSIFIED_MODULE_KEYS as readonly string[]).includes(key);
 }
+
+/** Standard plan codes; every one of these MUST include all core modules. */
+export const STANDARD_PLAN_CODES = ["STARTER", "PRO", "ENTERPRISE"] as const;
+export type StandardPlanCode = (typeof STANDARD_PLAN_CODES)[number];
+
+export function isStandardPlanCode(code: string | null | undefined): boolean {
+  return !!code && (STANDARD_PLAN_CODES as readonly string[]).includes(code.toUpperCase());
+}
+
+/**
+ * D2 core rule, enforced in calculation (not only in stored data):
+ * a module is plan-entitled when it is a core module — on EVERY plan —
+ * or when an included PlanEntitlement row names it.
+ */
+export function planIncludesModule(
+  entitlements: readonly { moduleKey: string; isIncluded: boolean }[] | null | undefined,
+  moduleKey: string,
+): boolean {
+  if (isCoreModule(moduleKey)) return true;
+  return !!entitlements?.some((e) => e.moduleKey === moduleKey && e.isIncluded);
+}
+
+/** Union of core modules with the included entitlement keys (deduped, core first). */
+export function effectivePlanModuleKeys(
+  entitlements: readonly { moduleKey: string; isIncluded: boolean }[] | null | undefined,
+): string[] {
+  const out: string[] = [...CORE_MODULE_KEYS];
+  for (const e of entitlements ?? []) {
+    if (e.isIncluded && !out.includes(e.moduleKey)) out.push(e.moduleKey);
+  }
+  return out;
+}
+
+export interface PlanCapabilitySummary {
+  coreModules: string[];
+  includedModules: string[];
+  optionalAddonsIncluded: string[];
+  sharedModulesIncluded: string[];
+  unclassifiedModulesIncluded: string[];
+}
+
+/** Limits + capabilities view of a plan, with core modules guaranteed present. */
+export function summarizePlan(
+  plan: {
+    maxUsers?: number | null;
+    maxBranches?: number | null;
+    storageQuotaMb?: number | null;
+    trialDays?: number | null;
+    entitlements?: readonly { moduleKey: string; isIncluded: boolean }[] | null;
+  },
+): {
+  limits: {
+    maxUsers: ResolvedLimit;
+    maxBranches: ResolvedLimit;
+    storageQuotaMb: ResolvedLimit;
+    storageQuotaBytes: ResolvedLimit;
+    trialDays: ResolvedLimit;
+  };
+  capabilities: PlanCapabilitySummary;
+} {
+  const included = effectivePlanModuleKeys(plan.entitlements);
+  const storageMb = resolveLimit(plan.storageQuotaMb ?? null);
+  return {
+    limits: {
+      maxUsers: resolveLimit(plan.maxUsers ?? null),
+      maxBranches: resolveLimit(plan.maxBranches ?? null),
+      storageQuotaMb: storageMb,
+      storageQuotaBytes:
+        storageMb.kind === "LIMITED" && storageMb.value !== null
+          ? { kind: "LIMITED", value: storageMb.value * 1024 * 1024 }
+          : storageMb,
+      trialDays: resolveLimit(plan.trialDays ?? null),
+    },
+    capabilities: {
+      coreModules: [...CORE_MODULE_KEYS],
+      includedModules: included,
+      optionalAddonsIncluded: included.filter((k) => isOptionalAddon(k)),
+      sharedModulesIncluded: included.filter((k) => isSharedModule(k)),
+      unclassifiedModulesIncluded: included.filter((k) => isUnclassifiedModule(k)),
+    },
+  };
+}
+
+/**
+ * Subscription lifecycle gate shared by every entitlement calculation.
+ * Returns the deterministic block reason, or null when modules are usable.
+ * SUSPENDED/EXPIRED always block; CANCELLED blocks once the paid period ends
+ * (access continues until currentPeriodEnd, preserving historical rights).
+ */
+export function subscriptionBlockReason(
+  status: string | null | undefined,
+  currentPeriodEnd: Date | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!status) return "NO_SUBSCRIPTION";
+  if (status === "SUSPENDED" || status === "EXPIRED") return `SUBSCRIPTION_${status}`;
+  if (status === "CANCELLED" && currentPeriodEnd && currentPeriodEnd <= now) {
+    return "SUBSCRIPTION_EXPIRED";
+  }
+  return null;
+}
+
+export function isSubscriptionUsable(
+  status: string | null | undefined,
+  currentPeriodEnd: Date | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  return subscriptionBlockReason(status, currentPeriodEnd, now) === null;
+}

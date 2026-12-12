@@ -1,0 +1,2318 @@
+{
+  "info": {
+    "name": "Droo Platform API — Complete Testing Suite",
+    "description": "Comprehensive Postman collection for Droo Backend Platform Module APIs. Covers all Platform Controller endpoints, Auth endpoints, with authentication flow, test scripts, and variable extraction.\n\nAuthentication: Bearer JWT (obtained via /auth/login)\nBase URL: Set via {{baseUrl}} + {{apiPrefix}}\n\n⚠️ SECURITY: Never commit credentials. Use Droo-Platform-Local.postman_environment.json (gitignored) for local test credentials.\n\nPlatform Admin: platform-admin@d-arrow.local\nCompany Admin: demo-admin@d-arrow.local",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_variable_scope": "collection",
+    "_postman_exported_at": "2026-12-09T16:30:00Z",
+    "_postman_exported_using": "Postman/11.x"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001",
+      "type": "string"
+    },
+    {
+      "key": "apiPrefix",
+      "value": "/api/v1",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "any"
+    },
+    {
+      "key": "companyId",
+      "value": "",
+      "type": "any"
+    },
+    {
+      "key": "moduleKey",
+      "value": "crm",
+      "type": "string"
+    },
+    {
+      "key": "planId",
+      "value": "",
+      "type": "any"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "any"
+    },
+    {
+      "key": "jobKey",
+      "value": "trial_expiration",
+      "type": "string"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "type": "any"
+    }
+  ],
+  "item": [
+    {
+      "name": "🔐 Authentication",
+      "item": [
+        {
+          "name": "Login — Platform Admin",
+          "description": "Authenticate as Platform Admin and extract accessToken + refreshToken into collection variables.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{platformAdminEmail}}\",\n  \"password\": \"{{platformAdminPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/auth/login",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "auth", "login"],
+              "path": ["{{apiPrefix}}", "auth", "login"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has accessToken\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "  pm.expect(json.data).to.have.property('accessToken');",
+                  "});",
+                  "",
+                  "// Extract tokens into collection variables",
+                  "var json = pm.response.json();",
+                  "if (json.data && json.data.accessToken) {",
+                  "  pm.collectionVariables.set(\"accessToken\", json.data.accessToken);",
+                  "  pm.collectionVariables.set(\"platformAdminId\", json.data.userId || json.data.id || \"\");",
+                  "}",
+                  "if (json.data && json.data.refreshToken) {",
+                  "  pm.collectionVariables.set(\"refreshToken\", json.data.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login — Company Admin",
+          "description": "Authenticate as Company Admin (demo-admin) to compare authorization boundaries.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{companyAdminEmail}}\",\n  \"password\": \"{{companyAdminPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/auth/login",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "auth", "login"],
+              "path": ["{{apiPrefix}}", "auth", "login"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "var json = pm.response.json();",
+                  "pm.test(\"Company Admin login succeeds\", function () { pm.expect(json.data).to.have.property('accessToken'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /auth/me — Current User",
+          "description": "Retrieve the authenticated user profile to verify token validity and role.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/auth/me",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "auth", "me"],
+              "path": ["{{apiPrefix}}", "auth", "me"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has user data\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /auth/my-entitlements",
+          "description": "Check the authenticated user's plan entitlements and modules.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/auth/my-entitlements",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "auth", "my-entitlements"],
+              "path": ["{{apiPrefix}}", "auth", "my-entitlements"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has entitlements\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/register — Register (negative test)",
+          "description": "Attempt registration with invalid data to verify validation (expect 400).",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"not-an-email\",\n  \"password\": \"123\",\n  \"name\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/auth/register",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "auth", "register"],
+              "path": ["{{apiPrefix}}", "auth", "register"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400 (validation error)\", function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📊 Platform / Analytics & Overview",
+      "item": [
+        {
+          "name": "GET /platform/analytics",
+          "description": "Platform analytics overview — KPIs, series, alerts.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/analytics",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "analytics"],
+              "path": ["{{apiPrefix}}", "platform", "analytics"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has analytics data\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "  pm.expect(json.data).to.have.property('kpis');",
+                  "  pm.expect(json.data.kpis).to.have.property('companies');",
+                  "  pm.expect(json.data.kpis).to.have.property('users');",
+                  "  pm.expect(json.data.kpis).to.have.property('subscriptions');",
+                  "  pm.expect(json.data.kpis).to.have.property('modules');",
+                  "  pm.expect(json.data.kpis).to.have.property('audit');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/health",
+          "description": "Platform health view — database, auth, counts.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/health",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "health"],
+              "path": ["{{apiPrefix}}", "platform", "health"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has health data\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "  pm.expect(json.data).to.have.property('db');",
+                  "  pm.expect(json.data).to.have.property('counts');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/usage",
+          "description": "Platform usage view — per-company quotas and overage.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/usage",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "usage"],
+              "path": ["{{apiPrefix}}", "platform", "usage"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array\", function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/onboarding",
+          "description": "Onboarding funnel view per company.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/onboarding",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "onboarding"],
+              "path": ["{{apiPrefix}}", "platform", "onboarding"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array\", function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/invoices",
+          "description": "List platform invoices.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/invoices?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "invoices"],
+              "path": ["{{apiPrefix}}", "platform", "invoices"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "  pm.expect(json.data).to.have.property('total');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🏢 Platform / Companies & Tenants",
+      "item": [
+        {
+          "name": "GET /platform/companies",
+          "description": "List all companies (tenants) with pagination and search.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies"],
+              "path": ["{{apiPrefix}}", "platform", "companies"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated companies list\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "  pm.expect(json.data.items).to.be.an('array');",
+                  "  if (json.data.items.length > 0) {",
+                  "    pm.collectionVariables.set(\"companyId\", json.data.items[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/companies/:id",
+          "description": "Get company details by ID.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies/{{companyId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies", "{{companyId}}"],
+              "path": ["{{apiPrefix}}", "platform", "companies", "{{companyId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Company has id field\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /platform/companies/:id/status",
+          "description": "Change company lifecycle status (ACTIVE, SUSPENDED, ARCHIVED, PROVISIONING, PENDING_SETUP).",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"SUSPENDED\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies/{{companyId}}/status",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies", "{{companyId}}", "status"],
+              "path": ["{{apiPrefix}}", "platform", "companies", "{{companyId}}", "status"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Company status updated\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('status');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/companies/:id/entitlements",
+          "description": "Inspect company entitlements (effective module access).",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies/{{companyId}}/entitlements",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies", "{{companyId}}", "entitlements"],
+              "path": ["{{apiPrefix}}", "platform", "companies", "{{companyId}}", "entitlements"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has entitlements\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/companies/:id/effective-access",
+          "description": "View effective module access for a company.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies/{{companyId}}/effective-access",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies", "{{companyId}}", "effective-access"],
+              "path": ["{{apiPrefix}}", "platform", "companies", "{{companyId}}", "effective-access"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has effective access\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('data');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/companies/:id/subscription-history",
+          "description": "View subscription/entitlement history for a company.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies/{{companyId}}/subscription-history",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies", "{{companyId}}", "subscription-history"],
+              "path": ["{{apiPrefix}}", "platform", "companies", "{{companyId}}", "subscription-history"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array\", function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/reconciliation/:companyId",
+          "description": "Run entitlement reconciliation for a company.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/reconciliation/{{companyId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "reconciliation", "{{companyId}}"],
+              "path": ["{{apiPrefix}}", "platform", "reconciliation", "{{companyId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/users",
+          "description": "List global users with pagination.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/users?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "users"],
+              "path": ["{{apiPrefix}}", "platform", "users"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated users list\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "  if (json.data.items.length > 0) {",
+                  "    pm.collectionVariables.set(\"userId\", json.data.items[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /platform/users/:userId/status",
+          "description": "Change a tenant user's membership status.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/users/{{userId}}/status",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "users", "{{userId}}", "status"],
+              "path": ["{{apiPrefix}}", "platform", "users", "{{userId}}", "status"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"User status updated\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('status');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /platform/users/:userId/role",
+          "description": "Change a tenant user's membership role.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"MANAGER\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/users/{{userId}}/role",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "users", "{{userId}}", "role"],
+              "path": ["{{apiPrefix}}", "platform", "users", "{{userId}}", "role"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"User role updated\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('role');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "💳 Platform / Plans & Subscriptions",
+      "item": [
+        {
+          "name": "GET /platform/plans",
+          "description": "List all subscription plans.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans"],
+              "path": ["{{apiPrefix}}", "platform", "plans"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array of plans\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  if (json.data.length > 0) {",
+                  "    pm.collectionVariables.set(\"planId\", json.data[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/plans",
+          "description": "Create a new subscription plan.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"POSTMAN_TEST_PLAN\",\n  \"name\": \"Postman Test Plan\",\n  \"nameAr\": \"خطة اختبار بوستمان\",\n  \"description\": \"Plan created via Postman collection\",\n  \"currency\": \"SAR\",\n  \"priceMonthly\": 49900,\n  \"priceYearly\": 499000,\n  \"maxUsers\": 50,\n  \"maxBranches\": 5,\n  \"storageQuotaMb\": 10240,\n  \"trialDays\": 14,\n  \"isPublic\": true,\n  \"isActive\": true,\n  \"moduleKeys\": [\"crm\", \"tasks\", \"hr_core\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans"],
+              "path": ["{{apiPrefix}}", "platform", "plans"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Plan created with id\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.collectionVariables.set(\"planId\", json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /platform/plans/:id",
+          "description": "Update an existing subscription plan.",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Test Plan Updated\",\n  \"priceMonthly\": 54900\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans/{{planId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans", "{{planId}}"],
+              "path": ["{{apiPrefix}}", "platform", "plans", "{{planId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/plans/:planId/entitlements/:moduleKey",
+          "description": "Add a module entitlement to a plan.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans/{{planId}}/entitlements/{{moduleKey}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans", "{{planId}}", "entitlements", "{{moduleKey}}"],
+              "path": ["{{apiPrefix}}", "platform", "plans", "{{planId}}", "entitlements", "{{moduleKey}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /platform/plans/:planId/entitlements/:moduleKey",
+          "description": "Remove a module entitlement from a plan.",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans/{{planId}}/entitlements/{{moduleKey}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans", "{{planId}}", "entitlements", "{{moduleKey}}"],
+              "path": ["{{apiPrefix}}", "platform", "plans", "{{planId}}", "entitlements", "{{moduleKey}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /platform/plans/:id",
+          "description": "Delete a subscription plan (negative test if plan has dependencies).",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans/{{planId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans", "{{planId}}"],
+              "path": ["{{apiPrefix}}", "platform", "plans", "{{planId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 or 400\", function () {",
+                  "  var code = pm.response.code;",
+                  "  pm.expect(code).to.be.oneOf([200, 400]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/subscriptions",
+          "description": "List all company subscriptions.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/subscriptions",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "subscriptions"],
+              "path": ["{{apiPrefix}}", "platform", "subscriptions"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array\", function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /platform/subscriptions/:companyId",
+          "description": "Change a company's subscription plan.",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"planId\": \"{{planId}}\",\n  \"status\": \"ACTIVE\",\n  \"billingInterval\": \"MONTHLY\",\n  \"reason\": \"Postman test subscription change\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/subscriptions/{{companyId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "subscriptions", "{{companyId}}"],
+              "path": ["{{apiPrefix}}", "platform", "subscriptions", "{{companyId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/plans/:planId/sync-core",
+          "description": "Ensure all core modules are entitled on a plan.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/plans/{{planId}}/sync-core",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "plans", "{{planId}}", "sync-core"],
+              "path": ["{{apiPrefix}}", "platform", "plans", "{{planId}}", "sync-core"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Core modules synced\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('coreModules');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📦 Platform / Module Catalog",
+      "item": [
+        {
+          "name": "GET /platform/modules",
+          "description": "List all module catalog entries.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/modules",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "modules"],
+              "path": ["{{apiPrefix}}", "platform", "modules"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array\", function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/modules",
+          "description": "Create a new module catalog entry.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"POSTMAN_TEST_MODULE\",\n  \"name\": \"Postman Test Module\",\n  \"nameAr\": \"وحدة اختبار بوستمان\",\n  \"description\": \"Module created via Postman\",\n  \"category\": \"OPERATIONS\",\n  \"isActive\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/modules",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "modules"],
+              "path": ["{{apiPrefix}}", "platform", "modules"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Module created with key\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('key');",
+                  "  pm.collectionVariables.set(\"moduleKey\", json.data.key);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /platform/modules/:id",
+          "description": "Update a module catalog entry.",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Test Module Updated\",\n  \"isActive\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/modules/{{moduleKey}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "modules", "{{moduleKey}}"],
+              "path": ["{{apiPrefix}}", "platform", "modules", "{{moduleKey}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /platform/modules/:id",
+          "description": "Delete a module catalog entry (negative test if module has dependencies).",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/modules/{{moduleKey}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "modules", "{{moduleKey}}"],
+              "path": ["{{apiPrefix}}", "platform", "modules", "{{moduleKey}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 or 400\", function () {",
+                  "  var code = pm.response.code;",
+                  "  pm.expect(code).to.be.oneOf([200, 400]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🔌 Platform / Company Modules",
+      "item": [
+        {
+          "name": "GET /platform/company-modules/:companyId",
+          "description": "List modules configured for a company.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/company-modules/{{companyId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "company-modules", "{{companyId}}"],
+              "path": ["{{apiPrefix}}", "platform", "company-modules", "{{companyId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is array\", function () { pm.expect(pm.response.json().data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/company-modules/:companyId/:moduleKey/enable",
+          "description": "Enable a module for a company.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isEnabled\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/company-modules/{{companyId}}/{{moduleKey}}/enable",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "company-modules", "{{companyId}}", "{{moduleKey}}", "enable"],
+              "path": ["{{apiPrefix}}", "platform", "company-modules", "{{companyId}}", "{{moduleKey}}", "enable"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/company-modules/:companyId/:moduleKey/disable",
+          "description": "Disable a module for a company.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isEnabled\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/company-modules/{{companyId}}/{{moduleKey}}/disable",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "company-modules", "{{companyId}}", "{{moduleKey}}", "disable"],
+              "path": ["{{apiPrefix}}", "platform", "company-modules", "{{companyId}}", "{{moduleKey}}", "disable"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "⚙️ Platform / Overrides",
+      "item": [
+        {
+          "name": "GET /platform/overrides",
+          "description": "List platform module overrides.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/overrides?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "overrides"],
+              "path": ["{{apiPrefix}}", "platform", "overrides"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/overrides",
+          "description": "Create or update a platform module override.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyId\": \"{{companyId}}\",\n  \"moduleKey\": \"{{moduleKey}}\",\n  \"overrideType\": \"GRANT\",\n  \"reason\": \"Postman test override\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/overrides",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "overrides"],
+              "path": ["{{apiPrefix}}", "platform", "overrides"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Override created with id\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.collectionVariables.set(\"overrideId\", json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📋 Platform / Audit Logs",
+      "item": [
+        {
+          "name": "GET /platform/audit",
+          "description": "List platform audit log entries.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/audit?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "audit"],
+              "path": ["{{apiPrefix}}", "platform", "audit"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated audit log\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "👥 Platform / Staff",
+      "item": [
+        {
+          "name": "GET /platform/staff",
+          "description": "List platform staff members.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/staff?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "staff"],
+              "path": ["{{apiPrefix}}", "platform", "staff"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated staff list\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /platform/staff/:id/role",
+          "description": "Change a platform staff role.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"SUPPORT\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/staff/{{userId}}/role",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "staff", "{{userId}}", "role"],
+              "path": ["{{apiPrefix}}", "platform", "staff", "{{userId}}", "role"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /platform/staff/:id/status",
+          "description": "Activate/deactivate platform staff.",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/staff/{{userId}}/status",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "staff", "{{userId}}", "status"],
+              "path": ["{{apiPrefix}}", "platform", "staff", "{{userId}}", "status"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🔐 Platform / Sessions",
+      "item": [
+        {
+          "name": "GET /platform/sessions",
+          "description": "List platform staff sessions.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/sessions?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "sessions"],
+              "path": ["{{apiPrefix}}", "platform", "sessions"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated sessions\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "DELETE /platform/sessions/:id",
+          "description": "Revoke a platform staff refresh session.",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/sessions/{{sessionId}}",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "sessions", "{{sessionId}}"],
+              "path": ["{{apiPrefix}}", "platform", "sessions", "{{sessionId}}"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200 or 404\", function () {",
+                  "  var code = pm.response.code;",
+                  "  pm.expect(code).to.be.oneOf([200, 404]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🎭 Platform / Impersonation",
+      "item": [
+        {
+          "name": "GET /platform/impersonation",
+          "description": "List impersonation sessions.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/impersonation?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "impersonation"],
+              "path": ["{{apiPrefix}}", "platform", "impersonation"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/impersonation",
+          "description": "Start an audited impersonation session.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyId\": \"{{companyId}}\",\n  \"reason\": \"Postman test impersonation session\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/impersonation",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "impersonation"],
+              "path": ["{{apiPrefix}}", "platform", "impersonation"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Impersonation session created\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('id');",
+                  "  pm.collectionVariables.set(\"sessionId\", json.data.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/impersonation/:id/stop",
+          "description": "Stop an impersonation session.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/impersonation/{{sessionId}}/stop",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "impersonation", "{{sessionId}}", "stop"],
+              "path": ["{{apiPrefix}}", "platform", "impersonation", "{{sessionId}}", "stop"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "⚙️ Platform / Jobs",
+      "item": [
+        {
+          "name": "GET /platform/jobs",
+          "description": "List platform jobs and status.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/jobs",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "jobs"],
+              "path": ["{{apiPrefix}}", "platform", "jobs"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has jobs array\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('jobs');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/jobs/runs",
+          "description": "List persisted job runs.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/jobs/runs?jobKey={{jobKey}}&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "jobs", "runs"],
+              "path": ["{{apiPrefix}}", "platform", "jobs", "runs"],
+              "query": [
+                {
+                  "key": "jobKey",
+                  "value": "{{jobKey}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has items array\", function () {",
+                  "  pm.expect(pm.response.json().data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/jobs/:key/run",
+          "description": "Run a platform job now.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/jobs/{{jobKey}}/run",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "jobs", "{{jobKey}}", "run"],
+              "path": ["{{apiPrefix}}", "platform", "jobs", "{{jobKey}}", "run"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/jobs/:key/enable",
+          "description": "Enable or disable a platform job.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/jobs/{{jobKey}}/enable",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "jobs", "{{jobKey}}", "enable"],
+              "path": ["{{apiPrefix}}", "platform", "jobs", "{{jobKey}}", "enable"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "📅 Platform / Trials",
+      "item": [
+        {
+          "name": "GET /platform/trials",
+          "description": "List trial claims.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/trials?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "trials"],
+              "path": ["{{apiPrefix}}", "platform", "trials"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response is paginated trials\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🔔 Platform / Notifications",
+      "item": [
+        {
+          "name": "GET /platform/notifications",
+          "description": "List platform notifications.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/notifications?page=1&limit=20",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "notifications"],
+              "path": ["{{apiPrefix}}", "platform", "notifications"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has items and unread count\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('items');",
+                  "  pm.expect(json.data).to.have.property('unread');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/notifications/:id/read",
+          "description": "Mark one platform notification as read.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/notifications/{{notificationId}}/read",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "notifications", "{{notificationId}}", "read"],
+              "path": ["{{apiPrefix}}", "platform", "notifications", "{{notificationId}}", "read"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /platform/notifications/read-all",
+          "description": "Mark all platform notifications as read.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/notifications/read-all",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "notifications", "read-all"],
+              "path": ["{{apiPrefix}}", "platform", "notifications", "read-all"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🏷️ Platform / Roles & Permissions",
+      "item": [
+        {
+          "name": "GET /platform/roles",
+          "description": "List platform roles and their permissions.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/roles",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "roles"],
+              "path": ["{{apiPrefix}}", "platform", "roles"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Response has roles and permissions\", function () {",
+                  "  var json = pm.response.json();",
+                  "  pm.expect(json.data).to.have.property('roles');",
+                  "  pm.expect(json.data).to.have.property('permissions');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "🚫 Negative / Authorization Tests",
+      "item": [
+        {
+          "name": "GET /platform/analytics — No Token (expect 401)",
+          "description": "Verify unauthenticated access is rejected.",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/analytics",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "analytics"],
+              "path": ["{{apiPrefix}}", "platform", "analytics"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401 (unauthenticated)\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/companies — Invalid Token (expect 401)",
+          "description": "Verify invalid JWT is rejected.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid.token.string"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies"],
+              "path": ["{{apiPrefix}}", "platform", "companies"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401 (invalid token)\", function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /platform/companies/nonexistent (expect 404)",
+          "description": "Verify non-existent company returns 404.",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/platform/companies/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}", "{{apiPrefix}}", "platform", "companies", "00000000-0000-0000-0000-000000000000"],
+              "path": ["{{apiPrefix}}", "platform", "companies", "00000000-0000-0000-0000-000000000000"]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404 (not found)\", function () { pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

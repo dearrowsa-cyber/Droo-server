@@ -6,6 +6,9 @@ node_modules/
 .env.*
 !.env.example
 
+# Postman local environment (contains credentials — never commit)
+postman/*-Local.postman_environment.json
+
 # Build output
 dist/
 *.tsbuildinfo
