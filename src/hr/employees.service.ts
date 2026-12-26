@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PrismaService } from "../common/prisma.service.js";
 import { EntitlementService } from "../entitlements/entitlement.service.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -194,6 +194,15 @@ export class EmployeesService {
       }
     }
 
+    // The account is created without a password, so the hire needs a one-time
+    // setup link. Reuse PasswordResetToken: /auth/reset-password accepts it and
+    // is already the public credential-setting endpoint. The raw token is
+    // returned once to the admin (same trust level as an invite link) and only
+    // its sha256 hash is stored.
+    const setupToken = randomBytes(32).toString("hex");
+    const setupTokenHash = createHash("sha256").update(setupToken).digest("hex");
+    const setupTokenExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
     const created = await this.prisma.$transaction(async (tx) => {
       // Hiring takes a seat: checked here, under the company row lock.
       await this.entitlements.assertSeatAvailable(tx, companyId);
@@ -219,7 +228,7 @@ export class EmployeesService {
         },
       });
 
-      return tx.employee.create({
+      const employee = await tx.employee.create({
         data: {
           userId: user.id,
           companyId,
@@ -237,6 +246,16 @@ export class EmployeesService {
         },
         include: { user: { select: { id: true, email: true, name: true, nameAr: true } }, department: true },
       });
+
+      await tx.passwordResetToken.create({
+        data: {
+          tokenHash: setupTokenHash,
+          userId: user.id,
+          expiresAt: setupTokenExpiresAt,
+        },
+      });
+
+      return employee;
     });
 
     await this.auditService.record(companyId, actorId, {
@@ -246,7 +265,7 @@ export class EmployeesService {
       after: { email, employeeNumber, role, jobTitle },
     });
 
-    return created;
+    return { ...created, setupToken };
   }
 
   /** EMP-0001 style, unique per company, skipping numbers already taken. */
