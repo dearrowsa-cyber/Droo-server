@@ -320,7 +320,10 @@ export class HrCompatController {
 @ApiOperation({ summary: "عرض list (daily-reports)", description: "daily-reports" })
 @ApiOperation({ summary: "عرض list (daily-reports)", description: "daily-reports" })
 
-  @RequirePermission("people.view")
+  // Daily reports are self-service: every handler below scopes the result to
+  // the caller's own employee file (readableEmployee / getReadable), so no
+  // people.* atom is required — a tasks-only member can still read and file
+  // their own reports while colleagues' records stay hidden.
   async listDailyReports(
     @CurrentUser() user: any,
     @Query("employeeId") employeeId?: string,
@@ -352,7 +355,6 @@ export class HrCompatController {
 @ApiOperation({ summary: "عرض get Daily Report By Attendance (daily-reports/attendance/:attendanceId)", description: "daily-reports/attendance/:attendanceId" })
 @ApiOperation({ summary: "عرض get Daily Report By Attendance (daily-reports/attendance/:attendanceId)", description: "daily-reports/attendance/:attendanceId" })
 
-  @RequirePermission("people.view")
   async getDailyReportByAttendance(
     @Param("attendanceId") attendanceId: string,
     @CurrentUser() user: any,
@@ -370,7 +372,6 @@ export class HrCompatController {
 @ApiOperation({ summary: "إنشاء append Completed Task (daily-reports/today/completed-task)", description: "daily-reports/today/completed-task" })
 @ApiOperation({ summary: "إنشاء append Completed Task (daily-reports/today/completed-task)", description: "daily-reports/today/completed-task" })
 
-  @RequirePermission("people.view")
   @ResponseMessage("Completed task added to today's report")
   async appendCompletedTask(@Body() body: any, @CurrentUser() user: any) {
     const taskId = String(body?.taskId ?? "");
@@ -412,7 +413,6 @@ export class HrCompatController {
 @ApiOperation({ summary: "عرض handler (daily-reports/:id)", description: "daily-reports/:id" })
 @ApiOperation({ summary: "عرض handler (daily-reports/:id)", description: "daily-reports/:id" })
 
-  @RequirePermission("people.view")
   getDailyReport(@Param("id") id: string, @CurrentUser() user: any) {
     return this.dailyReports.getReadable(user, { id });
   }
@@ -427,7 +427,6 @@ export class HrCompatController {
 @ApiOperation({ summary: "إنشاء handler (daily-reports)", description: "daily-reports" })
 @ApiOperation({ summary: "إنشاء handler (daily-reports)", description: "daily-reports" })
 
-  @RequirePermission("people.view")
   @ResponseMessage("Daily report created")
   async createDailyReport(@Body() body: CreateDailyReportBody, @CurrentUser() user: any) {
     // Reporting for someone else needs what POST /hr/daily-reports asks for.
