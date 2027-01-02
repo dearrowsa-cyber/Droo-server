@@ -153,7 +153,11 @@ export class AttendanceController {
 @ApiOperation({ summary: "إنشاء create (العامة)" })
 @ApiOperation({ summary: "إنشاء create (العامة)" })
 
-  @RequirePermission("people.view")
+  // Attendance is self-service: every handler below either resolves the
+  // caller's own employee file or enforces own-vs-others in the service
+  // (people.correct_attendance / people.view_all_attendance), so no
+  // people.view atom is required — a restricted member can still punch in
+  // and out for themselves.
   async create(@Body() body: CreateAttendanceBody, @CurrentUser() user: any, @Access() access?: AccessContext) {
     const attendance = await this.attendanceService.create(
       { ...body, companyId: user.companyId },
@@ -172,7 +176,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "عرض find All (العامة)" })
 @ApiOperation({ summary: "عرض find All (العامة)" })
 
-  @RequirePermission("people.view")
   async findAll(
     @CurrentUser() user: any,
     @Query("employeeId") employeeId?: string,
@@ -207,7 +210,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "عرض current (current)", description: "current" })
 @ApiOperation({ summary: "عرض current (current)", description: "current" })
 
-  @RequirePermission("people.view")
   async current(@CurrentUser() user: any) {
     return this.attendanceService.getCurrent(user.companyId, user.userId || user.id);
   }
@@ -221,7 +223,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "عرض summary (summary)", description: "summary" })
 @ApiOperation({ summary: "عرض summary (summary)", description: "summary" })
 
-  @RequirePermission("people.view")
   async summary(
     @CurrentUser() user: any,
     @Query("from") from?: string,
@@ -265,7 +266,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "عرض find One (id)", description: ":id" })
 @ApiOperation({ summary: "عرض find One (id)", description: ":id" })
 
-  @RequirePermission("people.view")
   async findOne(@Param("id") id: string, @CurrentUser() user: any, @Access() access?: AccessContext) {
     const attendance = await this.attendanceService.findOne(id, user.companyId, access);
     const hasViewAll = user?.permissions?.includes("people.view_all_attendance");
@@ -286,7 +286,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "إنشاء check In (check-in)", description: "check-in" })
 @ApiOperation({ summary: "إنشاء check In (check-in)", description: "check-in" })
 
-  @RequirePermission("people.view")
   async checkIn(@Body() body: CheckInBody, @CurrentUser() user: any, @Access() access?: AccessContext) {
     return this.attendanceService.checkIn(user.companyId, user, body, access);
   }
@@ -302,7 +301,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "إنشاء check Out (check-out)", description: "check-out" })
 
   @HttpCode(200)
-  @RequirePermission("people.view")
   async checkOut(@Body() body: CheckOutBody, @CurrentUser() user: any) {
     return this.attendanceService.selfCheckOut(user.companyId, user, body);
   }
@@ -318,7 +316,6 @@ export class AttendanceController {
 @ApiOperation({ summary: "إنشاء break Start (break)", description: "break" })
 
   @HttpCode(200)
-  @RequirePermission("people.view")
   async breakStart(@Body() body: BreakBody, @CurrentUser() user: any) {
     return this.attendanceService.selfBreak(user.companyId, user, body);
   }
