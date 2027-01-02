@@ -101,6 +101,24 @@ export class TasksController {
     return this.tasksService.update(user.companyId, user.id, id, dto);
   }
 
+  /**
+   * Assignee self-service: anyone who can view tasks may move their OWN
+   * assigned task between statuses; the service enforces assignee/edit rules.
+   */
+  @Patch(":id/status")
+  @RequirePermission("tasks.view")
+  @ResponseMessage("Task status updated")
+  async updateStatus(
+    @CurrentUser() user: any,
+    @Param("id") id: string,
+    @Body() body: { status?: string },
+  ) {
+    return this.tasksService.updateOwnStatus(user.companyId, user.id, id, body?.status, {
+      permissions: user.permissions,
+      role: user.role,
+    });
+  }
+
   @Delete(":id")
   @RequirePermission("tasks.delete")
   @ResponseMessage("Task deleted successfully")

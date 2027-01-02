@@ -565,6 +565,57 @@ export class TasksService {
   }
 
   /**
+   * Self-service status move: members without tasks.edit may only change
+   * `status` on tasks assigned to them. Tasks sitting in review still need
+   * tasks.approve to reach done, mirroring the board's drag rule.
+   */
+  async updateOwnStatus(
+    companyId: string,
+    userId: string,
+    id: string,
+    status: unknown,
+    caller: { permissions?: string[]; role?: string },
+  ) {
+    if (typeof status !== "string" || !status.trim()) {
+      throw new BadRequestException("status is required");
+    }
+
+    const existing = await this.prisma.departmentTask.findFirst({
+      where: { id, companyId, deletedAt: null },
+      select: { id: true, assigneeId: true, status: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Task not found");
+    }
+
+    const held = new Set(caller.permissions ?? []);
+    const privileged =
+      held.has("tasks.edit") ||
+      ["admin", "super_admin", "platform_admin", "owner"].includes(
+        String(caller.role ?? "").toLowerCase(),
+      );
+
+    if (!privileged && existing.assigneeId !== userId) {
+      throw new ForbiddenException(
+        "You can only change the status of tasks assigned to you",
+      );
+    }
+
+    if (
+      !privileged &&
+      existing.status === "in_review" &&
+      status.trim().toLowerCase() === "done" &&
+      !held.has("tasks.approve")
+    ) {
+      throw new ForbiddenException(
+        "Approval permission is required to complete a task in review",
+      );
+    }
+
+    return this.update(companyId, userId, id, { status } as UpdateTaskDto);
+  }
+
+  /**
    * Tell the assignee a task landed on them. The message text matches the
    * pattern the frontend's notification localizer parses for task_assigned.
    * A notification failure must never fail the task write itself.
