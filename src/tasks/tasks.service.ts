@@ -18,6 +18,7 @@ import { CreateCommentDto, UpdateCommentDto } from "./dto/create-comment.dto.js"
 import { CreateSprintDto, UpdateSprintDto } from "./dto/create-sprint.dto.js";
 import { CreateTimeLogDto } from "./dto/create-time-log.dto.js";
 import { assertStateValues } from "../common/state-values.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 
 export function mapTaskToResponse(task: any) {
   return {
@@ -102,6 +103,7 @@ export class TasksService {
     private readonly validator: TaskValidationService,
     private readonly auditService: AuditService,
     @Optional() private readonly scopes?: ScopeService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   async findAll(companyId: string, filter?: TaskFilterDto, access?: AccessContext) {
@@ -398,6 +400,8 @@ export class TasksService {
       }
     );
 
+    await this.notifyTaskAssigned(companyId, userId, dto.actor?.userName, task);
+
     return mapTaskToResponse(task);
   }
 
@@ -553,7 +557,45 @@ export class TasksService {
       );
     }
 
+    if (updateData.assigneeId && updateData.assigneeId !== existing.assigneeId) {
+      await this.notifyTaskAssigned(companyId, userId, dto.actor?.userName, updated);
+    }
+
     return mapTaskToResponse(updated);
+  }
+
+  /**
+   * Tell the assignee a task landed on them. The message text matches the
+   * pattern the frontend's notification localizer parses for task_assigned.
+   * A notification failure must never fail the task write itself.
+   */
+  private async notifyTaskAssigned(
+    companyId: string,
+    actorId: string,
+    actorName: string | undefined,
+    task: { id: string; title: string; assigneeId?: string | null },
+  ) {
+    const assigneeId = task.assigneeId;
+    if (!this.notifications || !assigneeId || assigneeId === actorId) return;
+    try {
+      const actor =
+        actorName?.trim() ||
+        (await this.prisma.user.findUnique({
+          where: { id: actorId },
+          select: { name: true },
+        }))?.name ||
+        "A teammate";
+      await this.notifications.create({
+        companyId,
+        userId: assigneeId,
+        type: "task_assigned",
+        title: `Task assigned: ${task.title}`,
+        message: `The task "${task.title}" was assigned by ${actor}.`,
+        link: `/tasks/${task.id}`,
+      });
+    } catch {
+      // notifications are best-effort
+    }
   }
 
   async remove(companyId: string, id: string) {
